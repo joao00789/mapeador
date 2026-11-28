@@ -94,7 +94,7 @@ void Engine::updateKeymap(const std::string &keymapJson) {
     resetMouseMotion();
     cursorX_ = screenWidth_ / 2.0f;
     cursorY_ = screenHeight_ / 2.0f;
-    setMouseCapture(mouseAimMode_);
+    updateMouseDeviceGrab();
 }
 
 void Engine::start(const std::string &packageName, int screenWidthPx, int screenHeightPx) {
@@ -136,7 +136,7 @@ void Engine::stop() {
     running_ = false;
     {
         std::lock_guard<std::mutex> lock(lock_);
-        setMouseCapture(false);
+        updateMouseDeviceGrab();
         releaseAllFingers();
     }
     focusRunning_ = false;
@@ -157,28 +157,31 @@ void Engine::setForeground(bool foreground) {
         resetMouseMotion();
         cursorX_ = screenWidth_ / 2.0f;
         cursorY_ = screenHeight_ / 2.0f;
-        setMouseCapture(foreground && mouseAimMode_ && !paused_);
+        updateMouseDeviceGrab();
         if (!foreground) {
             releaseAllFingers();
-            JNIEnv *env = currentEnv();
-            if (env) {
-                androidApiMoveMouseCursor(
-                    env,
-                    androidApiUptimeMillis(env),
-                    cursorX_,
-                    cursorY_);
-            }
         }
     }
 }
 
-void Engine::setMouseCapture(bool captured) {
-    const bool shouldGrab = captured && running_ && foreground_ && !paused_;
+void Engine::updateMouseDeviceGrab() {
+    const bool shouldGrab = running_ && foreground_ && !editorMode_;
+    const bool wasGrabbed = mouseGrabActive_;
     const int nodes = evdev_.setMouseGrabbed(shouldGrab);
     mouseGrabActive_ = shouldGrab && nodes > 0;
+    if (mouseGrabActive_ && !wasGrabbed) {
+        JNIEnv *env = currentEnv();
+        if (env) {
+            androidApiMouseHoverExit(
+                env,
+                androidApiUptimeMillis(env),
+                cursorX_,
+                cursorY_);
+        }
+    }
     androidApiLogInfo(TAG, mouseGrabActive_
-        ? ("Mouse capturado: " + std::to_string(nodes) + " nó(s)").c_str()
-        : "Mouse livre para o Android");
+        ? ("Entrada fisica do mouse reservada: " + std::to_string(nodes) + " nó(s)").c_str()
+        : "Entrada fisica do mouse liberada para o Android");
 }
 
 void Engine::resetMouseMotion() {
@@ -198,7 +201,7 @@ void Engine::setEditorMode(bool editorMode) {
     if (was != editorMode) {
         std::lock_guard<std::mutex> lock(lock_);
         if (editorMode) releaseAllFingers();
-        setMouseCapture(!editorMode && mouseAimMode_);
+        updateMouseDeviceGrab();
     }
 }
 
@@ -229,7 +232,8 @@ std::string Engine::diagnostics() {
     root.set("foreground", json::Value::fromBool(foreground_));
     root.set("editorMode", json::Value::fromBool(editorMode_));
     root.set("paused", json::Value::fromBool(paused_));
-    root.set("mouseCaptured", json::Value::fromBool(mouseGrabActive_));
+    root.set("mouseCaptured", json::Value::fromBool(mouseAimMode_ && mouseGrabActive_));
+    root.set("mouseDeviceGrabbed", json::Value::fromBool(mouseGrabActive_));
     root.set("deviceCount", json::Value::fromNumber(evdev_.deviceCount()));
     root.set("injectionPath", json::Value::fromString(injectionPathDescription_));
     root.set("injectionAvailable", json::Value::fromBool(androidApiInjectionAvailable()));
@@ -293,6 +297,9 @@ void Engine::fingerUp(int id) {
 void Engine::releaseAllFingers() {
     while (!fingers_.empty()) fingerUp(fingers_.back().id);
     for (auto &r : runtime_) { r.finger = -1; r.held.clear(); }
+    freeMouseLeftFinger_ = -1;
+    freeMouseRightFinger_ = -1;
+    freeMouseMiddleFinger_ = -1;
 }
 
 void Engine::injectAllFingers(int action) {
@@ -411,16 +418,20 @@ void Engine::toggleMouseMode() {
     resetMouseMotion();
     cursorX_ = screenWidth_ / 2.0f;
     cursorY_ = screenHeight_ / 2.0f;
-    setMouseCapture(mouseAimMode_);
-    if (!mouseAimMode_ && foreground_) {
-        JNIEnv *env = currentEnv();
-        if (env) {
-            androidApiMoveMouseCursor(
-                env,
-                androidApiUptimeMillis(env),
-                cursorX_,
-                cursorY_);
-        }
+}
+
+void Engine::forwardFreeMouseButton(const std::string &name, bool down) {
+    int *finger = nullptr;
+    if (name == "MOUSE_LEFT") finger = &freeMouseLeftFinger_;
+    else if (name == "MOUSE_RIGHT") finger = &freeMouseRightFinger_;
+    else if (name == "MOUSE_MIDDLE") finger = &freeMouseMiddleFinger_;
+    if (!finger) return;
+
+    if (down) {
+        if (*finger < 0) *finger = fingerDown(cursorX_, cursorY_);
+    } else if (*finger >= 0) {
+        fingerUp(*finger);
+        *finger = -1;
     }
 }
 
@@ -491,19 +502,8 @@ void Engine::onKey(const std::string &name, bool down) {
             resetMouseMotion();
             if (nowPaused) {
                 releaseAllFingers();
-                setMouseCapture(false);
                 cursorX_ = screenWidth_ / 2.0f;
                 cursorY_ = screenHeight_ / 2.0f;
-                JNIEnv *env = currentEnv();
-                if (env) {
-                    androidApiMoveMouseCursor(
-                        env,
-                        androidApiUptimeMillis(env),
-                        cursorX_,
-                        cursorY_);
-                }
-            } else {
-                setMouseCapture(mouseAimMode_);
             }
         }
         return;
@@ -526,8 +526,11 @@ void Engine::onKey(const std::string &name, bool down) {
     }
 
     bool isMouseName = name.rfind("MOUSE_", 0) == 0;
-    if (isMouseName && (!mouseAimMode_ || !mouseGrabActive_ || !foreground_ ||
-                        paused_ || editorMode_)) {
+    if (isMouseName && (!mouseGrabActive_ || !foreground_ || paused_ || editorMode_)) {
+        return;
+    }
+    if (isMouseName && !mouseAimMode_) {
+        forwardFreeMouseButton(name, down);
         return;
     }
 
@@ -634,6 +637,22 @@ void Engine::processMouseMove(int dx, int dy) {
         }
         cursorX_ = clampf(cursorX_ + dx * cursorSpeed, 0.0f, screenWidth_ - 1.0f);
         cursorY_ = clampf(cursorY_ + dy * cursorSpeed, 0.0f, screenHeight_ - 1.0f);
+        if (mouseGrabActive_ && foreground_ && !paused_ && !editorMode_) {
+            bool moved = false;
+            const auto moveHeldFinger = [&](int id) {
+                if (id < 0) return;
+                auto it = std::find_if(fingers_.begin(), fingers_.end(),
+                    [&](const VirtualFinger &finger) { return finger.id == id; });
+                if (it == fingers_.end()) return;
+                it->x = cursorX_;
+                it->y = cursorY_;
+                moved = true;
+            };
+            moveHeldFinger(freeMouseLeftFinger_);
+            moveHeldFinger(freeMouseRightFinger_);
+            moveHeldFinger(freeMouseMiddleFinger_);
+            if (moved) injectAllFingers(ACTION_MOVE);
+        }
     }
 
     // The editor keeps a bounded on-screen pointer while the mouse is free.
@@ -642,7 +661,7 @@ void Engine::processMouseMove(int dx, int dy) {
         cursorY_ = clampf(cursorY_ + dy, 0.0f, screenHeight_ - 1.0f);
     }
 
-    if (!mouseGrabActive_ || !foreground_ || paused_ || editorMode_) return;
+    if (!mouseAimMode_ || !mouseGrabActive_ || !foreground_ || paused_ || editorMode_) return;
 
     // MOUSE_DRAG controls follow the raw delta while their key is held.
     for (size_t i = 0; i < keymap_.controls.size(); i++) {

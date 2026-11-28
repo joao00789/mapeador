@@ -100,6 +100,8 @@ No lado Kotlin:
 - **V1 em andamento**: biblioteca e perfis locais em Room, preferências em
   DataStore, migração dos dados antigos e diagnóstico passivo de mouse.
 - **Correção de sessão/mouse**: overlay flutuante limitado ao app de jogo em
-  primeiro plano; captura exclusiva liberada quando suspensa ou fora da sessão;
-  movimento de gameplay encaminhado como eventos relativos, sem ciclo repetido
-  de toques para mover a câmera. Precisa validação em Android real/jogo alvo.
+  primeiro plano; dispositivo reservado durante a sessão para evitar cursores
+  duplicados, com ponteiro próprio e cliques encaminhados como toques quando
+  suspenso; movimento de gameplay encaminhado como eventos relativos, sem ciclo
+  repetido de toques para mover a câmera. Precisa validação em Android real/jogo
+  alvo.

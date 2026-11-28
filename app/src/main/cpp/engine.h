@@ -85,6 +85,9 @@ private:
     float cursorX_ = 0.5f;
     float cursorY_ = 0.5f;
     bool mouseGrabActive_ = false;
+    int freeMouseLeftFinger_ = -1;
+    int freeMouseRightFinger_ = -1;
+    int freeMouseMiddleFinger_ = -1;
 
     int relativeX_ = 0, relativeY_ = 0;
     int wheelVertical_ = 0, wheelHorizontal_ = 0;
@@ -135,7 +138,8 @@ private:
     void moveJoystick(int controlIndex, int direction, bool down);
     void pressMouseDrag(int controlIndex);
     void toggleMouseMode();
-    void setMouseCapture(bool captured);
+    void updateMouseDeviceGrab();
+    void forwardFreeMouseButton(const std::string &name, bool down);
     void resetMouseMotion();
 
     float pixelX(const Control &c) const;

@@ -41,7 +41,7 @@ bool androidApiInjectScroll(JNIEnv *env, int64_t eventTimeMs, float vertical, fl
 bool androidApiInjectRelativeMouse(JNIEnv *env, int64_t eventTimeMs, float x, float y,
                                    float deltaX, float deltaY);
 
-bool androidApiMoveMouseCursor(JNIEnv *env, int64_t eventTimeMs, float x, float y);
+bool androidApiMouseHoverExit(JNIEnv *env, int64_t eventTimeMs, float x, float y);
 
 bool androidApiInjectKey(JNIEnv *env, int64_t downTimeMs, int64_t eventTimeMs, bool down,
                          int androidKeyCode, int repeat, int flags);

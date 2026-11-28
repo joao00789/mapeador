@@ -61,12 +61,14 @@ não observa eventos enquanto a atividade está em segundo plano.
   Shizuku durante uma sessão de jogo.
 
   Durante uma sessão, a bolha e os indicadores só aparecem quando o app escolhido
-  está em primeiro plano. Com o mouse suspenso ou fora do jogo, a captura
-  exclusiva é liberada para o Android; teclas físicas de mouse não acionam
-  controles mapeados nesse modo. Ao capturar para gameplay, o motor encaminha
-  movimento relativo com sensibilidade linear, sem simular toques repetidos para
-  mover a câmera. O comportamento de eventos relativos depende da compatibilidade
-  de cada jogo Android e precisa ser confirmado em aparelho real.
+  está em primeiro plano. Dentro do jogo, o motor reserva o dispositivo físico
+  para evitar o cursor duplicado do Android. No modo suspenso, a seta própria do
+  app acompanha o mouse e os botões são encaminhados como toques, sem acionar os
+  mapeamentos de gameplay. No modo capturado, os botões podem acionar os controles
+  mapeados e o movimento relativo é encaminhado com sensibilidade linear, sem
+  simular toques repetidos para mover a câmera. Fora do jogo ou no editor, o
+  dispositivo é liberado. A compatibilidade depende do jogo e precisa ser
+  confirmada em aparelho real.
 - O editor de keymap ainda usa a implementação existente de overlay e motor;
   esta atualização não declara a injeção funcional em jogos.
   Suporta os tipos: Toque, Deslizar, Mouse Pick, Joystick (WASD/Setas),

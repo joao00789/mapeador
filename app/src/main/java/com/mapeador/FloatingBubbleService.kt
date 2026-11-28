@@ -212,6 +212,7 @@ class FloatingBubbleService : Service() {
         val state = try { JSONObject(diagnostics) } catch (_: JSONException) { JSONObject() }
         val foreground = state.optBoolean("foreground", false)
         val mouseCaptured = state.optBoolean("mouseCaptured", false)
+        val mouseDeviceGrabbed = state.optBoolean("mouseDeviceGrabbed", false)
         bubbleView?.visibility = if (foreground) View.VISIBLE else View.GONE
         if (!foreground) {
             menuView?.let { menu ->
@@ -227,7 +228,9 @@ class FloatingBubbleService : Service() {
         }
         val editorShowing = editorOverlay?.isShowing == true
         indicatorsView?.visibility = if (foreground && !editorShowing) View.VISIBLE else View.GONE
-        cursorPollingEnabled = foreground && !mouseCaptured && !editorShowing
+        cursorPollingEnabled =
+            foreground && mouseDeviceGrabbed && !mouseCaptured && !editorShowing
+        indicatorsView?.setCursorVisible(cursorPollingEnabled)
     }
 
     // ---------------------------------------------------------------- keymap persistence
@@ -393,6 +396,7 @@ class FloatingBubbleService : Service() {
             appendLine("Em execução: ${json.optBoolean("running", false)}")
             appendLine("Jogo em primeiro plano: ${json.optBoolean("foreground", false)}")
             appendLine("Mouse capturado: ${json.optBoolean("mouseCaptured", false)}")
+            appendLine("Mouse reservado pelo app: ${json.optBoolean("mouseDeviceGrabbed", false)}")
             appendLine("Dispositivos lidos: ${json.optInt("deviceCount", 0)}")
             appendLine("Injeção de toques: ${json.optString("injectionPath", "indisponível")}")
             appendLine("Toques enviados: ${json.optInt("touchesSent", 0)}")
@@ -434,6 +438,7 @@ private class IndicatorsView(
     private var cursorX = 0f
     private var cursorY = 0f
     private var cursorInitialized = false
+    private var cursorVisible = false
     private var aimMode = false
     private val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, 255, 255, 255); style = Paint.Style.STROKE; strokeWidth = 3f }
     private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
@@ -446,6 +451,11 @@ private class IndicatorsView(
         postInvalidateOnAnimation()
     }
 
+    fun setCursorVisible(visible: Boolean) {
+        cursorVisible = visible
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (showKeymapIndicators()) {
@@ -453,7 +463,7 @@ private class IndicatorsView(
                 canvas.drawCircle(c.x * width, c.y * height, (48f * c.sizeScale).coerceIn(24f, 120f), circlePaint)
             }
         }
-        if (!aimMode) {
+        if (cursorVisible && !aimMode) {
             val x = if (cursorInitialized) cursorX else width / 2f
             val y = if (cursorInitialized) cursorY else height / 2f
             val path = android.graphics.Path().apply {

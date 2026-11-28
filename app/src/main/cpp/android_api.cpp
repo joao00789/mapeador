@@ -13,6 +13,7 @@ constexpr int ACTION_UP = 1;
 constexpr int ACTION_MOVE = 2;
 constexpr int ACTION_CANCEL = 3;
 constexpr int ACTION_HOVER_MOVE = 7;
+constexpr int ACTION_HOVER_EXIT = 10;
 constexpr int ACTION_SCROLL = 8;
 constexpr int TOOL_TYPE_FINGER = 1;
 constexpr int TOOL_TYPE_MOUSE = 3;
@@ -461,10 +462,10 @@ bool androidApiInjectRelativeMouse(JNIEnv *env, int64_t eventTimeMs, float x, fl
     return ok;
 }
 
-bool androidApiMoveMouseCursor(JNIEnv *env, int64_t eventTimeMs, float x, float y) {
+bool androidApiMouseHoverExit(JNIEnv *env, int64_t eventTimeMs, float x, float y) {
     if (!gBasicsReady || !gInjectMethod) return false;
     int id = 0;
-    jobject event = buildMotionEvent(env, eventTimeMs, eventTimeMs, ACTION_HOVER_MOVE, 1,
+    jobject event = buildMotionEvent(env, eventTimeMs, eventTimeMs, ACTION_HOVER_EXIT, 1,
         &id, &x, &y, SOURCE_MOUSE, false, 0, 0);
     if (!event) return false;
     bool ok = invokeInject(env, event);
