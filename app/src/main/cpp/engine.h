@@ -42,7 +42,8 @@ public:
     // Safe to call while running (e.g. the editor just saved changes).
     void updateKeymap(const std::string &keymapJson);
 
-    void start(const std::string &packageName, int screenWidthPx, int screenHeightPx);
+    void start(const std::string &packageName, int screenWidthPx, int screenHeightPx,
+               int screenOriginX, int screenOriginY);
     void stop();
 
     void setForeground(bool foreground);
@@ -73,6 +74,8 @@ private:
     std::string packageName_;
     int screenWidth_ = 1920;
     int screenHeight_ = 1080;
+    int screenOriginX_ = 0;
+    int screenOriginY_ = 0;
 
     std::atomic<bool> running_{false};
     std::atomic<bool> foreground_{false};

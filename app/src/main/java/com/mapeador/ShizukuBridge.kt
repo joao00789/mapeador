@@ -52,7 +52,7 @@ object ShizukuBridge {
             .daemon(false)
             .processNameSuffix("engine")
             .tag("mapeador-engine")
-            .version(1)
+            .version(2)
 
         val serviceConnection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -118,11 +118,20 @@ object ShizukuBridge {
         }
     }
 
-    fun start(packageName: String, screenWidth: Int, screenHeight: Int, keymapJson: String): Boolean =
+    fun start(
+        packageName: String,
+        screenWidth: Int,
+        screenHeight: Int,
+        screenOriginX: Int,
+        screenOriginY: Int,
+        keymapJson: String,
+    ): Boolean =
         transact(EngineUserService.TRANSACTION_START, fill = {
             it.writeString(packageName)
             it.writeInt(screenWidth)
             it.writeInt(screenHeight)
+            it.writeInt(screenOriginX)
+            it.writeInt(screenOriginY)
             it.writeString(keymapJson)
         })
 

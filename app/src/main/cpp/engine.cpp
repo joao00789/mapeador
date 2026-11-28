@@ -97,12 +97,15 @@ void Engine::updateKeymap(const std::string &keymapJson) {
     updateMouseDeviceGrab();
 }
 
-void Engine::start(const std::string &packageName, int screenWidthPx, int screenHeightPx) {
+void Engine::start(const std::string &packageName, int screenWidthPx, int screenHeightPx,
+                   int screenOriginX, int screenOriginY) {
     std::lock_guard<std::mutex> lock(lock_);
     if (running_) return;
     packageName_ = packageName;
     screenWidth_ = screenWidthPx > 0 ? screenWidthPx : 1920;
     screenHeight_ = screenHeightPx > 0 ? screenHeightPx : 1080;
+    screenOriginX_ = screenOriginX;
+    screenOriginY_ = screenOriginY;
     foreground_ = false;
     paused_ = false;
     cursorX_ = screenWidth_ / 2.0f;
@@ -175,8 +178,8 @@ void Engine::updateMouseDeviceGrab() {
             androidApiMouseHoverExit(
                 env,
                 androidApiUptimeMillis(env),
-                cursorX_,
-                cursorY_);
+                cursorX_ + screenOriginX_,
+                cursorY_ + screenOriginY_);
         }
     }
     androidApiLogInfo(TAG, mouseGrabActive_
@@ -235,6 +238,10 @@ std::string Engine::diagnostics() {
     root.set("mouseCaptured", json::Value::fromBool(mouseAimMode_ && mouseGrabActive_));
     root.set("mouseDeviceGrabbed", json::Value::fromBool(mouseGrabActive_));
     root.set("deviceCount", json::Value::fromNumber(evdev_.deviceCount()));
+    root.set("screenWidth", json::Value::fromNumber(screenWidth_));
+    root.set("screenHeight", json::Value::fromNumber(screenHeight_));
+    root.set("screenOriginX", json::Value::fromNumber(screenOriginX_));
+    root.set("screenOriginY", json::Value::fromNumber(screenOriginY_));
     root.set("injectionPath", json::Value::fromString(injectionPathDescription_));
     root.set("injectionAvailable", json::Value::fromBool(androidApiInjectionAvailable()));
     root.set("touchesSent", json::Value::fromNumber(touchesSent_));
@@ -308,7 +315,11 @@ void Engine::injectAllFingers(int action) {
     if (!env) return;
     std::vector<int> ids;
     std::vector<float> xs, ys;
-    for (const auto &f : fingers_) { ids.push_back(f.id); xs.push_back(f.x); ys.push_back(f.y); }
+    for (const auto &f : fingers_) {
+        ids.push_back(f.id);
+        xs.push_back(f.x + screenOriginX_);
+        ys.push_back(f.y + screenOriginY_);
+    }
     int64_t now = androidApiUptimeMillis(env);
     bool ok = androidApiInjectTouch(env, now, now, action, (int) ids.size(), ids.data(), xs.data(), ys.data());
     if (ok) touchesSent_++;
@@ -623,8 +634,6 @@ void Engine::processMouseMove(int dx, int dy) {
             if (env && !androidApiInjectRelativeMouse(
                     env,
                     androidApiUptimeMillis(env),
-                    screenWidth_ / 2.0f,
-                    screenHeight_ / 2.0f,
                     dx * scaleX,
                     dy * scaleY)) {
                 lastInjectionError_ = "Falha ao encaminhar movimento relativo do mouse";
@@ -682,7 +691,13 @@ void Engine::onMouseScroll(float vertical, float horizontal) {
         !mouseAimMode_ || !mouseGrabActive_) return;
     JNIEnv *env = currentEnv();
     if (!env) return;
-    androidApiInjectScroll(env, androidApiUptimeMillis(env), vertical, horizontal, cursorX_, cursorY_);
+    androidApiInjectScroll(
+        env,
+        androidApiUptimeMillis(env),
+        vertical,
+        horizontal,
+        cursorX_ + screenOriginX_,
+        cursorY_ + screenOriginY_);
 }
 
 // ---------------------------------------------------------------- raw event dispatch

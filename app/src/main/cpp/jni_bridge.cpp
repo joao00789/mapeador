@@ -36,9 +36,10 @@ Java_com_mapeador_NativeEngine_nativeUpdateKeymap(JNIEnv *env, jobject, jlong h,
 
 JNIEXPORT void JNICALL
 Java_com_mapeador_NativeEngine_nativeStart(JNIEnv *env, jobject, jlong h, jstring packageName,
-                                           jint screenWidth, jint screenHeight) {
+                                           jint screenWidth, jint screenHeight,
+                                           jint screenOriginX, jint screenOriginY) {
     const char *chars = env->GetStringUTFChars(packageName, nullptr);
-    handle(h)->start(chars ? chars : "", screenWidth, screenHeight);
+    handle(h)->start(chars ? chars : "", screenWidth, screenHeight, screenOriginX, screenOriginY);
     if (chars) env->ReleaseStringUTFChars(packageName, chars);
 }
 

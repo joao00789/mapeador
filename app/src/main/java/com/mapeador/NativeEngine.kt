@@ -33,8 +33,16 @@ class NativeEngine {
         if (handle != 0L) nativeUpdateKeymap(handle, keymapJson)
     }
 
-    fun start(packageName: String, screenWidth: Int, screenHeight: Int) {
-        if (handle != 0L) nativeStart(handle, packageName, screenWidth, screenHeight)
+    fun start(
+        packageName: String,
+        screenWidth: Int,
+        screenHeight: Int,
+        screenOriginX: Int,
+        screenOriginY: Int,
+    ) {
+        if (handle != 0L) {
+            nativeStart(handle, packageName, screenWidth, screenHeight, screenOriginX, screenOriginY)
+        }
     }
 
     fun stop() {
@@ -66,7 +74,14 @@ class NativeEngine {
     private external fun nativeCreate(): Long
     private external fun nativeDestroy(handle: Long)
     private external fun nativeUpdateKeymap(handle: Long, keymapJson: String)
-    private external fun nativeStart(handle: Long, packageName: String, screenWidth: Int, screenHeight: Int)
+    private external fun nativeStart(
+        handle: Long,
+        packageName: String,
+        screenWidth: Int,
+        screenHeight: Int,
+        screenOriginX: Int,
+        screenOriginY: Int,
+    )
     private external fun nativeStop(handle: Long)
     private external fun nativeSetForeground(handle: Long, foreground: Boolean)
     private external fun nativeSetEditorMode(handle: Long, enabled: Boolean)

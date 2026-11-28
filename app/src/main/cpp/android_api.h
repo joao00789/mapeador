@@ -38,8 +38,8 @@ bool androidApiInjectScroll(JNIEnv *env, int64_t eventTimeMs, float vertical, fl
 
 // Injects a relative mouse movement (not a touchscreen drag), so movement is
 // not constrained by screen edges and does not synthesize tap-like releases.
-bool androidApiInjectRelativeMouse(JNIEnv *env, int64_t eventTimeMs, float x, float y,
-                                   float deltaX, float deltaY);
+bool androidApiInjectRelativeMouse(JNIEnv *env, int64_t eventTimeMs, float deltaX,
+                                   float deltaY);
 
 bool androidApiMouseHoverExit(JNIEnv *env, int64_t eventTimeMs, float x, float y);
 

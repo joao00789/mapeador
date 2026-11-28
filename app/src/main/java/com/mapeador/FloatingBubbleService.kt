@@ -72,6 +72,13 @@ class FloatingBubbleService : Service() {
     }
     @Volatile private var cursorPollingEnabled = false
     private var polling = false
+    private data class ScreenGeometry(
+        val width: Int,
+        val height: Int,
+        val originX: Int,
+        val originY: Int,
+    )
+
     private val pollRunnable = object : Runnable {
         override fun run() {
             if (!polling) return
@@ -148,11 +155,17 @@ class FloatingBubbleService : Service() {
 
     // ---------------------------------------------------------------- engine lifecycle
 
-    private fun screenSize(): Pair<Int, Int> {
+    private fun screenGeometry(): ScreenGeometry {
+        val view = indicatorsView
+        if (view != null && view.width > 0 && view.height > 0) {
+            val origin = IntArray(2)
+            view.getLocationOnScreen(origin)
+            return ScreenGeometry(view.width, view.height, origin[0], origin[1])
+        }
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         windowManager.defaultDisplay.getRealMetrics(metrics)
-        return metrics.widthPixels to metrics.heightPixels
+        return ScreenGeometry(metrics.widthPixels, metrics.heightPixels, 0, 0)
     }
 
     private fun startEngine() {
@@ -200,10 +213,30 @@ class FloatingBubbleService : Service() {
                 android.widget.Toast.makeText(this, "Shizuku: $error", android.widget.Toast.LENGTH_LONG).show()
                 return@bind
             }
-            val (w, h) = screenSize()
-            ShizukuBridge.start(packageName, w, h, keymap.toJsonString())
-            polling = true
-            mainHandler.post(pollRunnable)
+            val startEngine = Runnable {
+                if (targetPackage != packageName) return@Runnable
+                val geometry = screenGeometry()
+                if (!ShizukuBridge.start(
+                        packageName,
+                        geometry.width,
+                        geometry.height,
+                        geometry.originX,
+                        geometry.originY,
+                        keymap.toJsonString(),
+                    )
+                ) {
+                    android.widget.Toast.makeText(
+                        this,
+                        "Não foi possível iniciar o motor do mouse pelo Shizuku.",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                    return@Runnable
+                }
+                polling = true
+                mainHandler.post(pollRunnable)
+            }
+            val view = indicatorsView
+            if (view != null) view.post(startEngine) else startEngine.run()
         }
     }
 

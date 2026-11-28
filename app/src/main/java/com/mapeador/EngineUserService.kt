@@ -43,9 +43,11 @@ class EngineUserService : Binder() {
                     val packageName = data.readString().orEmpty()
                     val width = data.readInt()
                     val height = data.readInt()
+                    val originX = data.readInt()
+                    val originY = data.readInt()
                     val keymapJson = data.readString().orEmpty()
                     engine.updateKeymap(keymapJson)
-                    engine.start(packageName, width, height)
+                    engine.start(packageName, width, height, originX, originY)
                     reply?.writeInt(1)
                     true
                 }

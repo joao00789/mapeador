@@ -100,12 +100,25 @@ void EvdevManager::rescan() {
 
 int EvdevManager::setMouseGrabbed(bool grabbed) {
     int count = 0;
+    int total = 0;
+    bool complete = true;
     for (auto &d : devices_) {
         if (!d.hasRelativeMotion && !d.hasMouseButtons) continue;
+        total++;
         if (ioctl(d.fd, EVIOCGRAB, grabbed ? 1 : 0) == 0) {
             d.grabbed = grabbed;
             count++;
+        } else {
+            complete = false;
         }
+    }
+    if (grabbed && (!complete || count != total)) {
+        for (auto &d : devices_) {
+            if ((d.hasRelativeMotion || d.hasMouseButtons) && d.grabbed) {
+                if (ioctl(d.fd, EVIOCGRAB, 0) == 0) d.grabbed = false;
+            }
+        }
+        return 0;
     }
     return count;
 }

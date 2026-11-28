@@ -43,9 +43,8 @@ public:
     // periodically; already-open devices are left untouched.
     void rescan();
 
-    // Grabs (EVIOCGRAB=1) or releases (EVIOCGRAB=0) exclusive access to the
-    // mouse-motion node and any node grouped with it by identity. Returns the
-    // number of nodes successfully grabbed.
+    // Grabs (EVIOCGRAB=1) or releases (EVIOCGRAB=0) exclusive access to every
+    // mouse node. A partial grab is rolled back; zero means capture is incomplete.
     int setMouseGrabbed(bool grabbed);
     int setKeyboardGrabbed(bool grabbed);
 

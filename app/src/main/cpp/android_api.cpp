@@ -12,7 +12,6 @@ constexpr int ACTION_DOWN = 0;
 constexpr int ACTION_UP = 1;
 constexpr int ACTION_MOVE = 2;
 constexpr int ACTION_CANCEL = 3;
-constexpr int ACTION_HOVER_MOVE = 7;
 constexpr int ACTION_HOVER_EXIT = 10;
 constexpr int ACTION_SCROLL = 8;
 constexpr int TOOL_TYPE_FINGER = 1;
@@ -34,6 +33,7 @@ jclass gPointerCoordsClass = nullptr;
 jclass gKeyEventClass = nullptr;
 jclass gObjectClass = nullptr;
 jclass gIntegerClass = nullptr;
+jclass gBooleanClass = nullptr;
 
 jmethodID gObtainMethod = nullptr;
 jmethodID gPointerPropertiesCtor = nullptr;
@@ -51,6 +51,7 @@ jfieldID gSizeField = nullptr;
 jmethodID gUptimeMillisMethod = nullptr;
 jclass gSystemClockClass = nullptr;
 jmethodID gIntegerValueOf = nullptr;
+jmethodID gBooleanValue = nullptr;
 jmethodID gMethodInvoke = nullptr;
 jmethodID gMethodSetAccessible = nullptr;
 
@@ -124,10 +125,12 @@ bool ensureBasics(JNIEnv *env) {
     gKeyEventClass = findGlobalClass(env, "android/view/KeyEvent");
     gObjectClass = findGlobalClass(env, "java/lang/Object");
     gIntegerClass = findGlobalClass(env, "java/lang/Integer");
+    gBooleanClass = findGlobalClass(env, "java/lang/Boolean");
     gSystemClockClass = findGlobalClass(env, "android/os/SystemClock");
 
     if (!gMotionEventClass || !gPointerPropertiesClass || !gPointerCoordsClass ||
-        !gKeyEventClass || !gObjectClass || !gIntegerClass || !gSystemClockClass) {
+        !gKeyEventClass || !gObjectClass || !gIntegerClass || !gBooleanClass ||
+        !gSystemClockClass) {
         return false;
     }
 
@@ -149,6 +152,7 @@ bool ensureBasics(JNIEnv *env) {
     gSizeField = env->GetFieldID(gPointerCoordsClass, "size", "F");
     gUptimeMillisMethod = env->GetStaticMethodID(gSystemClockClass, "uptimeMillis", "()J");
     gIntegerValueOf = env->GetStaticMethodID(gIntegerClass, "valueOf", "(I)Ljava/lang/Integer;");
+    gBooleanValue = env->GetMethodID(gBooleanClass, "booleanValue", "()Z");
 
     jclass methodClass = env->FindClass("java/lang/reflect/Method");
     if (methodClass) {
@@ -161,7 +165,8 @@ bool ensureBasics(JNIEnv *env) {
 
     gBasicsReady = gObtainMethod && gPointerPropertiesCtor && gPointerCoordsCtor &&
         gSetAxisValueMethod && gKeyEventCtor && gKeyCodeFromStringMethod &&
-        gUptimeMillisMethod && gIntegerValueOf && gMethodInvoke && gMethodSetAccessible;
+        gUptimeMillisMethod && gIntegerValueOf && gBooleanValue &&
+        gMethodInvoke && gMethodSetAccessible;
     return gBasicsReady;
 }
 
@@ -377,12 +382,21 @@ bool invokeInject(JNIEnv *env, jobject event) {
     jobject modeBoxed = env->CallStaticObjectMethod(gIntegerClass, gIntegerValueOf, 0);
     env->SetObjectArrayElement(args, 0, event);
     env->SetObjectArrayElement(args, 1, modeBoxed);
-    env->CallObjectMethod(gInjectMethod, gMethodInvoke, gInjectTarget, args);
+    jobject result = env->CallObjectMethod(gInjectMethod, gMethodInvoke, gInjectTarget, args);
     bool failed = clearPendingException(env);
+    bool accepted = false;
+    if (!failed && result) {
+        accepted = env->CallBooleanMethod(result, gBooleanValue) == JNI_TRUE;
+        failed = clearPendingException(env);
+    }
     env->DeleteLocalRef(args);
     env->DeleteLocalRef(modeBoxed);
+    if (result) env->DeleteLocalRef(result);
     if (gRecycleMethod) env->CallVoidMethod(event, gRecycleMethod);
-    return !failed;
+    if (failed || !accepted) {
+        androidApiLogWarn("MapeadorInject", "InputManager recusou o evento injetado");
+    }
+    return !failed && accepted;
 }
 
 } // namespace
@@ -450,11 +464,13 @@ bool androidApiInjectScroll(JNIEnv *env, int64_t eventTimeMs, float vertical, fl
     return ok;
 }
 
-bool androidApiInjectRelativeMouse(JNIEnv *env, int64_t eventTimeMs, float x, float y,
-                                   float deltaX, float deltaY) {
+bool androidApiInjectRelativeMouse(JNIEnv *env, int64_t eventTimeMs, float deltaX,
+                                   float deltaY) {
     if (!gBasicsReady || !gInjectMethod) return false;
     int id = 0;
-    jobject event = buildMotionEvent(env, eventTimeMs, eventTimeMs, ACTION_HOVER_MOVE, 1,
+    const float x = deltaX;
+    const float y = deltaY;
+    jobject event = buildMotionEvent(env, eventTimeMs, eventTimeMs, ACTION_MOVE, 1,
         &id, &x, &y, SOURCE_MOUSE_RELATIVE, false, 0, 0, deltaX, deltaY);
     if (!event) return false;
     bool ok = invokeInject(env, event);
