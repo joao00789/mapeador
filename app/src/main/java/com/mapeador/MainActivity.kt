@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
@@ -100,6 +102,9 @@ import rikka.shizuku.Shizuku
 
 private const val TAG = "B13MainActivity"
 
+private fun isShizukuReady(): Boolean =
+    Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+
 data class GameApp(
     val packageName: String,
     val label: String,
@@ -162,25 +167,33 @@ private fun MapeadorApp() {
     val appsState by viewModel.appsState.collectAsStateWithLifecycle()
     var pageName by rememberSaveable { mutableStateOf(Page.LIBRARY.name) }
     val page = Page.valueOf(pageName)
+    val shizukuHandler = remember { Handler(Looper.getMainLooper()) }
     var shizukuReady by remember {
-        mutableStateOf(
-            Shizuku.pingBinder() &&
-                Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED,
-        )
+        mutableStateOf(isShizukuReady())
     }
     LaunchedEffect(resumeRevision) {
-        shizukuReady = Shizuku.pingBinder() &&
-            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        shizukuReady = isShizukuReady()
         viewModel.refreshLibrary()
     }
 
-    DisposableEffect(Unit) {
-        val listener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
-            shizukuReady = grantResult == PackageManager.PERMISSION_GRANTED &&
-                Shizuku.pingBinder()
+    DisposableEffect(shizukuHandler) {
+        val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+            shizukuReady = isShizukuReady()
         }
-        Shizuku.addRequestPermissionResultListener(listener)
-        onDispose { Shizuku.removeRequestPermissionResultListener(listener) }
+        val binderDeadListener = Shizuku.OnBinderDeadListener {
+            shizukuReady = false
+        }
+        val listener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
+            shizukuReady = grantResult == PackageManager.PERMISSION_GRANTED && isShizukuReady()
+        }
+        Shizuku.addBinderReceivedListenerSticky(binderReceivedListener, shizukuHandler)
+        Shizuku.addBinderDeadListener(binderDeadListener, shizukuHandler)
+        Shizuku.addRequestPermissionResultListener(listener, shizukuHandler)
+        onDispose {
+            Shizuku.removeBinderReceivedListener(binderReceivedListener)
+            Shizuku.removeBinderDeadListener(binderDeadListener)
+            Shizuku.removeRequestPermissionResultListener(listener)
+        }
     }
 
     B13MaterialTheme {
