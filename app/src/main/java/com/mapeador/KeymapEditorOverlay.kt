@@ -45,6 +45,7 @@ class EditorCanvasView(
     private val keymap: Keymap,
     private val onConfigure: (Control) -> Unit,
     private val onChanged: () -> Unit,
+    private val onMouseCursor: (Float, Float, Boolean) -> Unit,
 ) : View(context) {
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(150, 229, 72, 77) }
@@ -76,12 +77,6 @@ class EditorCanvasView(
     private var lastTapAtMs = 0L
     private var lastTapX = 0f
     private var lastTapY = 0f
-    private var mouseCursorVisible = false
-    private var mouseCursorX = 0f
-    private var mouseCursorY = 0f
-    private val mouseCursorBitmap: Bitmap =
-        BitmapFactory.decodeResource(resources, R.drawable.mause_seta)
-    private val mouseCursorPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val hiddenMousePointer = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL)
     private val longPressRunnable = Runnable {
         if (activeIndex in keymap.controls.indices && !moved) {
@@ -96,10 +91,7 @@ class EditorCanvasView(
     private fun baseRadiusPx(control: Control) = (56f * control.sizeScale).coerceIn(28f, 160f)
 
     fun updateMouseCursor(x: Float, y: Float, visible: Boolean) {
-        mouseCursorX = x
-        mouseCursorY = y
-        mouseCursorVisible = visible
-        invalidate()
+        onMouseCursor(x, y, visible)
     }
 
     override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon? =
@@ -114,7 +106,7 @@ class EditorCanvasView(
             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE ->
                 updateMouseCursor(event.x, event.y, true)
             MotionEvent.ACTION_HOVER_EXIT ->
-                updateMouseCursor(mouseCursorX, mouseCursorY, false)
+                updateMouseCursor(event.x, event.y, false)
         }
         return true
     }
@@ -156,11 +148,6 @@ class EditorCanvasView(
                 if (c.key.equals("SETAS", true)) "Setas" else "WASD"
             } else if (c.key.isBlank() || c.key == "Tecla?") "?" else c.key
             canvas.drawText(label, cx, cy + 10f, textPaint)
-        }
-        if (mouseCursorVisible) {
-            val size = 36f * resources.displayMetrics.density
-            val left = mouseCursorX - size * 0.15f
-            canvas.drawBitmap(mouseCursorBitmap, null, android.graphics.RectF(left, mouseCursorY, left + size, mouseCursorY + size), mouseCursorPaint)
         }
     }
 
@@ -225,13 +212,13 @@ class KeymapEditorOverlay(
     private val keymap: Keymap,
     private val onSave: (Keymap) -> Unit,
     private val onExit: () -> Unit,
+    private val onSurfaceReady: (Int, Int, Int, Int) -> Unit,
 ) {
-    private var root: FrameLayout? = null
-    private var canvasView: EditorCanvasView? = null
+    private var root: EditorOverlayRoot? = null
 
     fun show() {
         if (root != null) return
-        val container = FrameLayout(context).apply { setBackgroundColor(Color.argb(60, 0, 0, 0)) }
+        val container = EditorOverlayRoot(context).apply { setBackgroundColor(Color.argb(60, 0, 0, 0)) }
 
         lateinit var canvas: EditorCanvasView
         canvas = EditorCanvasView(context, keymap, onConfigure = { control ->
@@ -240,8 +227,7 @@ class KeymapEditorOverlay(
                 onSave(keymap)
                 canvas.invalidate()
             }, onSaved = { onSave(keymap); canvas.invalidate() })
-        }, onChanged = { onSave(keymap) })
-        canvasView = canvas
+        }, onChanged = { onSave(keymap) }, onMouseCursor = container::updateMouseCursor)
         container.addView(canvas, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val bar = buildTopBar(context,
@@ -274,6 +260,21 @@ class KeymapEditorOverlay(
             onImport = { importKeymapFromClipboard(context, keymap) { canvas.invalidate() } },
         )
         container.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        hideSystemMousePointer(container)
+        val layoutListener = object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                if (root !== container) {
+                    container.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                    return
+                }
+                if (canvas.width <= 0 || canvas.height <= 0) return
+                val location = IntArray(2)
+                canvas.getLocationOnScreen(location)
+                onSurfaceReady(canvas.width, canvas.height, location[0], location[1])
+                container.viewTreeObserver.removeOnGlobalLayoutListener(this)
+            }
+        }
+        container.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
 
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
@@ -291,13 +292,51 @@ class KeymapEditorOverlay(
         ShizukuBridge.setKeyCapture(false)
         root?.let { runCatching { windowManager.removeView(it) } }
         root = null
-        canvasView = null
     }
 
     val isShowing: Boolean get() = root != null
 
     fun updateMouseCursor(x: Float, y: Float, visible: Boolean) {
-        canvasView?.updateMouseCursor(x, y, visible)
+        root?.updateMouseCursor(x, y, visible)
+    }
+}
+
+private class EditorOverlayRoot(context: Context) : FrameLayout(context) {
+    private val pointer = BitmapFactory.decodeResource(resources, R.drawable.mause_seta)
+    private val pointerPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var pointerX = 0f
+    private var pointerY = 0f
+    private var pointerVisible = false
+    private val hiddenMousePointer = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL)
+
+    fun updateMouseCursor(x: Float, y: Float, visible: Boolean) {
+        pointerX = x
+        pointerY = y
+        pointerVisible = visible
+        invalidate()
+    }
+
+    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon? =
+        if ((event.source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
+            hiddenMousePointer
+        } else {
+            super.onResolvePointerIcon(event, pointerIndex)
+        }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (pointerVisible) {
+            val size = 36f * resources.displayMetrics.density
+            val left = pointerX - size * 0.15f
+            canvas.drawBitmap(pointer, null, android.graphics.RectF(left, pointerY, left + size, pointerY + size), pointerPaint)
+        }
+    }
+}
+
+private fun hideSystemMousePointer(view: View) {
+    view.pointerIcon = PointerIcon.getSystemIcon(view.context, PointerIcon.TYPE_NULL)
+    if (view is ViewGroup) {
+        for (index in 0 until view.childCount) hideSystemMousePointer(view.getChildAt(index))
     }
 }
 
@@ -611,4 +650,5 @@ internal fun android.app.Dialog.showAsOverlay() {
     }
     window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
     show()
+    window?.decorView?.let(::hideSystemMousePointer)
 }

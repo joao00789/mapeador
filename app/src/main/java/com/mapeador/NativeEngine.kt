@@ -57,6 +57,10 @@ class NativeEngine {
         if (handle != 0L) nativeSetEditorMode(handle, enabled)
     }
 
+    fun setScreenGeometry(width: Int, height: Int, originX: Int, originY: Int) {
+        if (handle != 0L) nativeSetScreenGeometry(handle, width, height, originX, originY)
+    }
+
     fun diagnostics(): String = if (handle != 0L) nativeDiagnostics(handle) else "{}"
 
     /** Enables a one-shot capture: the next physical key/mouse-button pressed is reported back. */
@@ -85,6 +89,13 @@ class NativeEngine {
     private external fun nativeStop(handle: Long)
     private external fun nativeSetForeground(handle: Long, foreground: Boolean)
     private external fun nativeSetEditorMode(handle: Long, enabled: Boolean)
+    private external fun nativeSetScreenGeometry(
+        handle: Long,
+        width: Int,
+        height: Int,
+        originX: Int,
+        originY: Int,
+    )
     private external fun nativeDiagnostics(handle: Long): String
     private external fun nativeSetKeyCapture(handle: Long, enabled: Boolean)
     private external fun nativeConsumeCapturedKey(handle: Long): String

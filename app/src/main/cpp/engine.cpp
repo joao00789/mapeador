@@ -169,8 +169,20 @@ void Engine::setForeground(bool foreground) {
     }
 }
 
+void Engine::setScreenGeometry(int width, int height, int originX, int originY) {
+    if (width <= 0 || height <= 0) return;
+    std::lock_guard<std::mutex> lock(lock_);
+    screenWidth_ = width;
+    screenHeight_ = height;
+    screenOriginX_ = originX;
+    screenOriginY_ = originY;
+    cursorX_ = width / 2.0f;
+    cursorY_ = height / 2.0f;
+    resetMouseMotion();
+}
+
 void Engine::updateMouseDeviceGrab() {
-    const bool shouldGrab = running_ && foreground_ && !editorMode_;
+    const bool shouldGrab = running_ && foreground_;
     const bool wasGrabbed = mouseGrabActive_;
     const int nodes = evdev_.setMouseGrabbed(shouldGrab);
     mouseGrabActive_ = shouldGrab && nodes > 0;
@@ -716,8 +728,8 @@ void Engine::mouseMotionLoop() {
 
 void Engine::processMouseMove(int dx, int dy) {
     if (dx == 0 && dy == 0) return;
-    if (mouseAimMode_) {
-        if (foreground_.load() && !editorMode_.load() && !paused_.load() && mouseGrabActive_) {
+    if (mouseAimMode_ && !editorMode_) {
+        if (foreground_.load() && !paused_.load() && mouseGrabActive_) {
             if (usesTouchCameraInput()) {
                 moveMouseLookTouch(dx, dy);
             } else {
@@ -767,12 +779,6 @@ void Engine::processMouseMove(int dx, int dy) {
             moveHeldFinger(freeMouseMiddleFinger_);
             if (moved) injectAllFingers(ACTION_MOVE);
         }
-    }
-
-    // The editor keeps a bounded on-screen pointer while the mouse is free.
-    if (editorMode_ && foreground_ && mouseAimMode_) {
-        cursorX_ = clampf(cursorX_ + dx, 0.0f, screenWidth_ - 1.0f);
-        cursorY_ = clampf(cursorY_ + dy, 0.0f, screenHeight_ - 1.0f);
     }
 
     if (editorMode_ && foreground_ && mouseGrabActive_) {

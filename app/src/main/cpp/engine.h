@@ -48,6 +48,7 @@ public:
 
     void setForeground(bool foreground);
     void setEditorMode(bool editorMode);
+    void setScreenGeometry(int width, int height, int originX, int originY);
 
     // One-shot physical key/mouse-button capture, used by the editor's
     // "Capturar tecla" button: enable it, wait for the user to press

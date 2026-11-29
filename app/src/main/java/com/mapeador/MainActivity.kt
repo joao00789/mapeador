@@ -4,6 +4,10 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -11,15 +15,21 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.PointerIcon
+import android.view.View
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -120,6 +130,8 @@ private enum class Page(val label: String, val icon: ImageVector) {
 }
 
 class MainActivity : ComponentActivity() {
+    private var appMouseCursor: AppMouseCursorView? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -127,7 +139,29 @@ class MainActivity : ComponentActivity() {
         ) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2001)
         }
-        setContent { MapeadorApp() }
+        val content = FrameLayout(this)
+        val composeView = ComposeView(this).apply {
+            setContent { MapeadorApp() }
+            pointerIcon = PointerIcon.getSystemIcon(this@MainActivity, PointerIcon.TYPE_NULL)
+        }
+        content.addView(
+            composeView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        val cursor = AppMouseCursorView(this)
+        appMouseCursor = cursor
+        content.addView(
+            cursor,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        content.pointerIcon = PointerIcon.getSystemIcon(this, PointerIcon.TYPE_NULL)
+        setContentView(content)
     }
 
     override fun onStart() {
@@ -142,12 +176,67 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
         (application as B13Application).mouseDiagnostics.record(event)
+        updateAppMouseCursor(event)
         return super.dispatchGenericMotionEvent(event)
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         (application as B13Application).mouseDiagnostics.record(event)
+        updateAppMouseCursor(event)
         return super.dispatchTouchEvent(event)
+    }
+
+    private fun updateAppMouseCursor(event: MotionEvent) {
+        if ((event.source and InputDevice.SOURCE_MOUSE) != InputDevice.SOURCE_MOUSE) return
+        val cursor = appMouseCursor ?: return
+        val location = IntArray(2)
+        cursor.getLocationOnScreen(location)
+        val visible = event.actionMasked != MotionEvent.ACTION_HOVER_EXIT
+        cursor.updateCursor(event.rawX - location[0], event.rawY - location[1], visible)
+    }
+}
+
+private class AppMouseCursorView(context: Context) : View(context) {
+    private val cursorBitmap: Bitmap = BitmapFactory.decodeResource(resources, R.drawable.mause_seta)
+    private val cursorPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val hiddenPointer = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL)
+    private var cursorX = 0f
+    private var cursorY = 0f
+    private var cursorVisible = false
+
+    init {
+        isClickable = false
+        isFocusable = false
+        pointerIcon = hiddenPointer
+    }
+
+    fun updateCursor(x: Float, y: Float, visible: Boolean) {
+        cursorX = x
+        cursorY = y
+        cursorVisible = visible
+        postInvalidateOnAnimation()
+    }
+
+    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon? =
+        if ((event.source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
+            hiddenPointer
+        } else {
+            super.onResolvePointerIcon(event, pointerIndex)
+        }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean = false
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (!cursorVisible) return
+        val size = 36f * resources.displayMetrics.density
+        val left = cursorX - size * 0.15f
+        canvas.drawBitmap(
+            cursorBitmap,
+            null,
+            android.graphics.RectF(left, cursorY, left + size, cursorY + size),
+            cursorPaint,
+        )
     }
 }
 
@@ -411,7 +500,7 @@ private fun GamesPage(
                     message = "Tente outro nome ou pacote.",
                 )
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 220.dp),
+                    columns = GridCells.Adaptive(minSize = 260.dp),
                     state = rememberLazyGridState(),
                     modifier = Modifier.weight(1f),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp),
@@ -518,10 +607,21 @@ private fun GameCard(
                     },
                 )
                 Spacer(Modifier.weight(1f))
-                FilledTonalButton(onClick = onLaunch, enabled = game.isInstalled) {
+                FilledTonalButton(
+                    onClick = onLaunch,
+                    enabled = game.isInstalled,
+                    modifier = Modifier
+                        .heightIn(min = 40.dp, max = 48.dp)
+                        .widthIn(max = 140.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
-                    Text(if (game.isInstalled) "Iniciar" else "Indisponível")
+                    Text(
+                        if (game.isInstalled) "Iniciar" else "Indisponível",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

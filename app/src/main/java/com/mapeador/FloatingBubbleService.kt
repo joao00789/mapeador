@@ -255,6 +255,7 @@ class FloatingBubbleService : Service() {
             if (editorOverlay?.isShowing == true) {
                 editorOverlay?.hide()
                 editorOverlay = null
+                restoreScreenGeometry()
                 ShizukuBridge.setEditorMode(false)
                 saveKeymap()
             }
@@ -434,12 +435,36 @@ class FloatingBubbleService : Service() {
             keymap = keymap,
             onSave = { saveKeymap() },
             onExit = {
+                restoreScreenGeometry()
                 ShizukuBridge.setEditorMode(false)
                 pollForegroundAndCursor()
                 saveKeymap()
             },
+            onSurfaceReady = { width, height, originX, originY ->
+                if (!ShizukuBridge.setScreenGeometry(width, height, originX, originY)) {
+                    android.util.Log.e("B13Bubble", "Não foi possível alinhar o motor à área do editor")
+                    android.widget.Toast.makeText(
+                        this,
+                        "Não foi possível alinhar as coordenadas do editor. Feche e abra novamente o painel.",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
+            },
         ).also { it.show() }
         pollForegroundAndCursor()
+    }
+
+    private fun restoreScreenGeometry() {
+        val geometry = screenGeometry()
+        if (!ShizukuBridge.setScreenGeometry(
+                geometry.width,
+                geometry.height,
+                geometry.originX,
+                geometry.originY,
+            )
+        ) {
+            android.util.Log.e("B13Bubble", "Não foi possível restaurar as coordenadas da tela")
+        }
     }
 
     private fun showDiagnostics() {

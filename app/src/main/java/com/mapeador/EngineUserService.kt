@@ -29,6 +29,7 @@ class EngineUserService : Binder() {
         const val TRANSACTION_DESTROY = FIRST_CALL_TRANSACTION + 7
         const val TRANSACTION_SET_KEY_CAPTURE = FIRST_CALL_TRANSACTION + 8
         const val TRANSACTION_CONSUME_CAPTURED_KEY = FIRST_CALL_TRANSACTION + 9
+        const val TRANSACTION_SET_SCREEN_GEOMETRY = FIRST_CALL_TRANSACTION + 10
     }
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
@@ -68,6 +69,16 @@ class EngineUserService : Binder() {
                 }
                 TRANSACTION_SET_EDITOR_MODE -> {
                     engine.setEditorMode(data.readInt() != 0)
+                    reply?.writeInt(1)
+                    true
+                }
+                TRANSACTION_SET_SCREEN_GEOMETRY -> {
+                    engine.setScreenGeometry(
+                        data.readInt(),
+                        data.readInt(),
+                        data.readInt(),
+                        data.readInt(),
+                    )
                     reply?.writeInt(1)
                     true
                 }

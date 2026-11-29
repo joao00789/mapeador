@@ -63,10 +63,11 @@ não observa eventos enquanto a atividade está em segundo plano.
   Durante uma sessão, a bolha e os indicadores só aparecem quando o app escolhido
   está em primeiro plano. Dentro do jogo, o motor reserva o dispositivo físico
   para evitar o cursor duplicado do Android. A seta própria acompanha o mouse
-  quando ele está livre. No editor, a captura é liberada para a janela de edição,
-  que oculta o ponteiro do sistema e desenha a seta do app; os cliques do mouse
-  são tratados diretamente pelo editor. Suspender a mira encerra somente o
-  gesto da câmera e preserva os outros controles pressionados. Para Free Fire e
+  quando ele está livre. No editor, a captura exclusiva continua ativa via
+  Shizuku; os cliques são encaminhados como toques e a seta própria é desenhada
+  acima da barra de ferramentas. O motor alinha as coordenadas ao tamanho e à
+  origem reais da área do editor. Suspender a mira encerra somente o gesto da
+  câmera e preserva os outros controles pressionados. Para Free Fire e
   Free Fire MAX, a câmera usa um arrasto touchscreen contínuo na posição do
   controle Mouse FPS; nos demais jogos, usa movimento relativo. Os controles
   usam as dimensões físicas completas da tela. A compatibilidade ainda precisa

@@ -58,6 +58,13 @@ Java_com_mapeador_NativeEngine_nativeSetEditorMode(JNIEnv *, jobject, jlong h, j
     handle(h)->setEditorMode(enabled == JNI_TRUE);
 }
 
+JNIEXPORT void JNICALL
+Java_com_mapeador_NativeEngine_nativeSetScreenGeometry(JNIEnv *, jobject, jlong h,
+                                                       jint width, jint height,
+                                                       jint originX, jint originY) {
+    handle(h)->setScreenGeometry(width, height, originX, originY);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_mapeador_NativeEngine_nativeDiagnostics(JNIEnv *env, jobject, jlong h) {
     std::string json = handle(h)->diagnostics();

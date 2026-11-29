@@ -226,6 +226,14 @@ object ShizukuBridge {
     fun setEditorMode(enabled: Boolean): Boolean =
         transact(EngineUserService.TRANSACTION_SET_EDITOR_MODE, fill = { it.writeInt(if (enabled) 1 else 0) })
 
+    fun setScreenGeometry(width: Int, height: Int, originX: Int, originY: Int): Boolean =
+        transact(EngineUserService.TRANSACTION_SET_SCREEN_GEOMETRY, fill = {
+            it.writeInt(width)
+            it.writeInt(height)
+            it.writeInt(originX)
+            it.writeInt(originY)
+        })
+
     fun diagnostics(): String {
         var result = "{}"
         transact(EngineUserService.TRANSACTION_DIAGNOSTICS, read = { result = it.readString().orEmpty() })
