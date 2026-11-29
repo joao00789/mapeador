@@ -161,12 +161,6 @@ class FloatingBubbleService : Service() {
     // ---------------------------------------------------------------- engine lifecycle
 
     private fun screenGeometry(): ScreenGeometry {
-        val view = indicatorsView
-        if (view != null && view.width > 0 && view.height > 0) {
-            val origin = IntArray(2)
-            view.getLocationOnScreen(origin)
-            return ScreenGeometry(view.width, view.height, origin[0], origin[1])
-        }
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         windowManager.defaultDisplay.getRealMetrics(metrics)

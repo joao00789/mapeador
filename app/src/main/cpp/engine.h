@@ -149,6 +149,7 @@ private:
     void moveJoystick(int controlIndex, int direction, bool down);
     void pressMouseDrag(int controlIndex);
     void toggleMouseMode();
+    void releaseMouseLookTouch();
     void startMouseLookTouch();
     void moveMouseLookTouch(int dx, int dy);
     bool usesTouchCameraInput() const;

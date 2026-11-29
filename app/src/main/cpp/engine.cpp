@@ -170,7 +170,7 @@ void Engine::setForeground(bool foreground) {
 }
 
 void Engine::updateMouseDeviceGrab() {
-    const bool shouldGrab = running_ && foreground_;
+    const bool shouldGrab = running_ && foreground_ && !editorMode_;
     const bool wasGrabbed = mouseGrabActive_;
     const int nodes = evdev_.setMouseGrabbed(shouldGrab);
     mouseGrabActive_ = shouldGrab && nodes > 0;
@@ -445,8 +445,8 @@ void Engine::pressMouseDrag(int controlIndex) {
 }
 
 void Engine::toggleMouseMode() {
+    releaseMouseLookTouch();
     mouseAimMode_ = !mouseAimMode_;
-    releaseAllFingers();
     resetMouseMotion();
     cursorX_ = screenWidth_ / 2.0f;
     cursorY_ = screenHeight_ / 2.0f;
@@ -455,6 +455,12 @@ void Engine::toggleMouseMode() {
 bool Engine::usesTouchCameraInput() const {
     return packageName_ == "com.dts.freefireth" ||
         packageName_ == "com.dts.freefiremax";
+}
+
+void Engine::releaseMouseLookTouch() {
+    if (mouseLookFinger_ < 0) return;
+    fingerUp(mouseLookFinger_);
+    mouseLookFinger_ = -1;
 }
 
 void Engine::startMouseLookTouch() {

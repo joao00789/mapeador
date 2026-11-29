@@ -15,7 +15,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -80,6 +82,7 @@ class EditorCanvasView(
     private val mouseCursorBitmap: Bitmap =
         BitmapFactory.decodeResource(resources, R.drawable.mause_seta)
     private val mouseCursorPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val hiddenMousePointer = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL)
     private val longPressRunnable = Runnable {
         if (activeIndex in keymap.controls.indices && !moved) {
             keymap.controls.removeAt(activeIndex)
@@ -97,6 +100,23 @@ class EditorCanvasView(
         mouseCursorY = y
         mouseCursorVisible = visible
         invalidate()
+    }
+
+    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon? =
+        if ((event.source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
+            hiddenMousePointer
+        } else {
+            super.onResolvePointerIcon(event, pointerIndex)
+        }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE ->
+                updateMouseCursor(event.x, event.y, true)
+            MotionEvent.ACTION_HOVER_EXIT ->
+                updateMouseCursor(mouseCursorX, mouseCursorY, false)
+        }
+        return true
     }
 
     private fun hitTest(x: Float, y: Float): Int {
@@ -145,6 +165,9 @@ class EditorCanvasView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if ((event.source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
+            updateMouseCursor(event.x, event.y, true)
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x; downY = event.y; moved = false; longPressFired = false
