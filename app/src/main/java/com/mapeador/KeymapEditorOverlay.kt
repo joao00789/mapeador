@@ -2,6 +2,8 @@ package com.mapeador
 
 import android.app.AlertDialog
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -75,15 +77,9 @@ class EditorCanvasView(
     private var mouseCursorVisible = false
     private var mouseCursorX = 0f
     private var mouseCursorY = 0f
-    private val mouseCursorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        style = Paint.Style.FILL
-    }
-    private val mouseCursorOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK
-        style = Paint.Style.STROKE
-        strokeWidth = 2f
-    }
+    private val mouseCursorBitmap: Bitmap =
+        BitmapFactory.decodeResource(resources, R.drawable.mause_seta)
+    private val mouseCursorPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val longPressRunnable = Runnable {
         if (activeIndex in keymap.controls.indices && !moved) {
             keymap.controls.removeAt(activeIndex)
@@ -142,20 +138,9 @@ class EditorCanvasView(
             canvas.drawText(label, cx, cy + 10f, textPaint)
         }
         if (mouseCursorVisible) {
-            val x = mouseCursorX
-            val y = mouseCursorY
-            val pointer = android.graphics.Path().apply {
-                moveTo(x, y)
-                lineTo(x, y + 36f)
-                lineTo(x + 10f, y + 28f)
-                lineTo(x + 18f, y + 40f)
-                lineTo(x + 24f, y + 34f)
-                lineTo(x + 15f, y + 22f)
-                lineTo(x + 24f, y + 18f)
-                close()
-            }
-            canvas.drawPath(pointer, mouseCursorPaint)
-            canvas.drawPath(pointer, mouseCursorOutlinePaint)
+            val size = 36f * resources.displayMetrics.density
+            val left = mouseCursorX - size * 0.15f
+            canvas.drawBitmap(mouseCursorBitmap, null, android.graphics.RectF(left, mouseCursorY, left + size, mouseCursorY + size), mouseCursorPaint)
         }
     }
 
@@ -271,7 +256,7 @@ class KeymapEditorOverlay(
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
         val params = WindowManager.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, type,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         )
         params.gravity = Gravity.TOP or Gravity.START
@@ -601,5 +586,6 @@ internal fun android.app.Dialog.showAsOverlay() {
         @Suppress("DEPRECATION")
         window?.setType(WindowManager.LayoutParams.TYPE_PHONE)
     }
+    window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
     show()
 }

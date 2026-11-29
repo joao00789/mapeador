@@ -165,8 +165,6 @@ void Engine::setForeground(bool foreground) {
         updateMouseDeviceGrab();
         if (!foreground) {
             releaseAllFingers();
-        } else if (mouseAimMode_ && !paused_ && !editorMode_) {
-            startMouseLookTouch();
         }
     }
 }
@@ -209,8 +207,6 @@ void Engine::setEditorMode(bool editorMode) {
         std::lock_guard<std::mutex> lock(lock_);
         if (editorMode) {
             releaseAllFingers();
-        } else if (foreground_ && mouseAimMode_ && !paused_) {
-            startMouseLookTouch();
         }
         updateMouseDeviceGrab();
     }
@@ -328,6 +324,7 @@ void Engine::releaseAllFingers() {
     freeMouseLeftFinger_ = -1;
     freeMouseRightFinger_ = -1;
     freeMouseMiddleFinger_ = -1;
+    editorMouseFinger_ = -1;
     mouseLookFinger_ = -1;
 }
 
@@ -453,9 +450,6 @@ void Engine::toggleMouseMode() {
     resetMouseMotion();
     cursorX_ = screenWidth_ / 2.0f;
     cursorY_ = screenHeight_ / 2.0f;
-    if (mouseAimMode_ && foreground_ && !paused_ && !editorMode_) {
-        startMouseLookTouch();
-    }
 }
 
 bool Engine::usesTouchCameraInput() const {
@@ -603,9 +597,17 @@ void Engine::onKey(const std::string &name, bool down) {
                 releaseAllFingers();
                 cursorX_ = screenWidth_ / 2.0f;
                 cursorY_ = screenHeight_ / 2.0f;
-            } else if (mouseAimMode_ && foreground_ && !editorMode_) {
-                startMouseLookTouch();
             }
+        }
+        return;
+    }
+
+    if (editorMode_ && foreground_ && mouseGrabActive_ && name == "MOUSE_LEFT") {
+        if (down) {
+            if (editorMouseFinger_ < 0) editorMouseFinger_ = fingerDown(cursorX_, cursorY_);
+        } else if (editorMouseFinger_ >= 0) {
+            fingerUp(editorMouseFinger_);
+            editorMouseFinger_ = -1;
         }
         return;
     }
@@ -765,6 +767,13 @@ void Engine::processMouseMove(int dx, int dy) {
     if (editorMode_ && foreground_ && mouseAimMode_) {
         cursorX_ = clampf(cursorX_ + dx, 0.0f, screenWidth_ - 1.0f);
         cursorY_ = clampf(cursorY_ + dy, 0.0f, screenHeight_ - 1.0f);
+    }
+
+    if (editorMode_ && foreground_ && mouseGrabActive_) {
+        if (editorMouseFinger_ >= 0) {
+            fingerMove(editorMouseFinger_, cursorX_, cursorY_);
+        }
+        return;
     }
 
     if (!mouseAimMode_ || !mouseGrabActive_ || !foreground_ || paused_ || editorMode_) return;

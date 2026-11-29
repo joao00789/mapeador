@@ -83,7 +83,7 @@ class FloatingBubbleService : Service() {
         override fun run() {
             if (!polling) return
             pollForegroundAndCursor()
-            mainHandler.postDelayed(this, 500L)
+            mainHandler.postDelayed(this, 80L)
         }
     }
 
@@ -211,7 +211,7 @@ class FloatingBubbleService : Service() {
         }
     }
 
-    private fun bindAndStartEngine(packageName: String) {
+    private fun bindAndStartEngine(packageName: String, onStarted: (() -> Unit)? = null) {
         ShizukuBridge.bind(this) { ok, error ->
             if (targetPackage != packageName) return@bind
             if (!ok) {
@@ -239,6 +239,7 @@ class FloatingBubbleService : Service() {
                 }
                 polling = true
                 mainHandler.post(pollRunnable)
+                onStarted?.invoke()
             }
             val view = indicatorsView
             if (view != null) view.post(startEngine) else startEngine.run()
@@ -401,7 +402,8 @@ class FloatingBubbleService : Service() {
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, overlayWindowType(),
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = bubbleParams?.x ?: 20
@@ -413,7 +415,24 @@ class FloatingBubbleService : Service() {
 
     private fun openEditor() {
         if (editorOverlay?.isShowing == true) return
-        ShizukuBridge.setEditorMode(true)
+        if (!ShizukuBridge.setEditorMode(true)) {
+            bindAndStartEngine(targetPackage) {
+                if (!ShizukuBridge.setEditorMode(true)) {
+                    android.widget.Toast.makeText(
+                        this,
+                        "Não foi possível reativar o motor do editor. Feche e inicie novamente a sessão do jogo.",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                    return@bindAndStartEngine
+                }
+                showEditorOverlay()
+            }
+            return
+        }
+        showEditorOverlay()
+    }
+
+    private fun showEditorOverlay() {
         indicatorsView?.visibility = View.GONE
         editorOverlay = KeymapEditorOverlay(
             context = this,
@@ -422,9 +441,11 @@ class FloatingBubbleService : Service() {
             onSave = { saveKeymap() },
             onExit = {
                 ShizukuBridge.setEditorMode(false)
+                pollForegroundAndCursor()
                 saveKeymap()
             },
         ).also { it.show() }
+        pollForegroundAndCursor()
     }
 
     private fun showDiagnostics() {
@@ -482,7 +503,11 @@ private class IndicatorsView(
     private var cursorVisible = false
     private var aimMode = false
     private val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, 255, 255, 255); style = Paint.Style.STROKE; strokeWidth = 3f }
-    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+    private val mouseCursorBitmap = android.graphics.BitmapFactory.decodeResource(
+        context.resources,
+        R.drawable.mause_seta,
+    )
+    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     fun updateCursor(x: Float, y: Float, aim: Boolean) {
         cursorX = x
@@ -507,17 +532,14 @@ private class IndicatorsView(
         if (cursorVisible && !aimMode) {
             val x = if (cursorInitialized) cursorX else width / 2f
             val y = if (cursorInitialized) cursorY else height / 2f
-            val path = android.graphics.Path().apply {
-                moveTo(x, y)
-                lineTo(x, y + 36f)
-                lineTo(x + 10f, y + 28f)
-                lineTo(x + 18f, y + 40f)
-                lineTo(x + 24f, y + 34f)
-                lineTo(x + 15f, y + 22f)
-                lineTo(x + 24f, y + 18f)
-                close()
-            }
-            canvas.drawPath(path, arrowPaint)
+            val size = 36f * resources.displayMetrics.density
+            val left = x - size * 0.15f
+            canvas.drawBitmap(
+                mouseCursorBitmap,
+                null,
+                android.graphics.RectF(left, y, left + size, y + size),
+                arrowPaint,
+            )
         }
     }
 }

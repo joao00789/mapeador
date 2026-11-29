@@ -89,6 +89,7 @@ private:
     bool mouseAimMode_ = false;
     float cursorX_ = 0.5f;
     float cursorY_ = 0.5f;
+    int editorMouseFinger_ = -1;
     int mouseLookFinger_ = -1;
     float mouseLookX_ = 0;
     float mouseLookY_ = 0;

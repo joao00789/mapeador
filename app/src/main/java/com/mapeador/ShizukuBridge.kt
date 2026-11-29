@@ -23,6 +23,8 @@ object ShizukuBridge {
 
     @Volatile private var remote: IBinder? = null
     private var connection: ServiceConnection? = null
+    private var serviceArgs: Shizuku.UserServiceArgs? = null
+    private var bindingInProgress = false
     private val pendingCallbacks = mutableListOf<(Boolean, String) -> Unit>()
     @Volatile var lastError: String = ""
         private set
@@ -42,9 +44,18 @@ object ShizukuBridge {
         }
         remote?.takeIf { it.isBinderAlive }?.let { callback(true, ""); return }
         remote = null
-        if (connection != null) {
+        if (connection != null && bindingInProgress) {
             pendingCallbacks += callback
             return
+        }
+        connection?.let { staleConnection ->
+            val staleArgs = serviceArgs
+            connection = null
+            serviceArgs = null
+            if (staleArgs != null) {
+                runCatching { Shizuku.unbindUserService(staleArgs, staleConnection, true) }
+                    .onFailure { Log.w(TAG, "Não foi possível remover o vínculo Shizuku obsoleto", it) }
+            }
         }
         pendingCallbacks += callback
 
@@ -52,11 +63,31 @@ object ShizukuBridge {
             .daemon(false)
             .processNameSuffix("engine")
             .tag("mapeador-engine")
-            .version(3)
+            .version(4)
 
         val serviceConnection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                 remote = binder
+                bindingInProgress = false
+                if (binder != null && binder.isBinderAlive) {
+                    try {
+                        binder.linkToDeath({
+                            mainHandler.post {
+                                if (remote === binder) {
+                                    remote = null
+                                    connection = null
+                                    serviceArgs = null
+                                    lastError = "O processo do serviço Shizuku foi encerrado"
+                                    val callbacks = pendingCallbacks.toList()
+                                    pendingCallbacks.clear()
+                                    callbacks.forEach { it(false, lastError) }
+                                }
+                            }
+                        }, 0)
+                    } catch (error: Throwable) {
+                        Log.w(TAG, "Não foi possível monitorar a conexão Shizuku", error)
+                    }
+                }
                 mainHandler.post {
                     mainHandler.removeCallbacksAndMessages(bindTimeoutToken)
                     val callbacks = pendingCallbacks.toList()
@@ -64,6 +95,7 @@ object ShizukuBridge {
                     if (binder == null || !binder.isBinderAlive) {
                         remote = null
                         connection = null
+                        serviceArgs = null
                         lastError = "O serviço Shizuku não respondeu"
                         callbacks.forEach { it(false, lastError) }
                     } else {
@@ -76,6 +108,8 @@ object ShizukuBridge {
             override fun onServiceDisconnected(name: ComponentName?) {
                 remote = null
                 connection = null
+                serviceArgs = null
+                bindingInProgress = false
                 mainHandler.post {
                     val callbacks = pendingCallbacks.toList()
                     pendingCallbacks.clear()
@@ -83,12 +117,42 @@ object ShizukuBridge {
                     callbacks.forEach { it(false, lastError) }
                 }
             }
+
+            override fun onBindingDied(name: ComponentName?) {
+                remote = null
+                connection = null
+                serviceArgs = null
+                bindingInProgress = false
+                mainHandler.post {
+                    lastError = "O vínculo do serviço Shizuku foi encerrado; tente novamente"
+                    val callbacks = pendingCallbacks.toList()
+                    pendingCallbacks.clear()
+                    callbacks.forEach { it(false, lastError) }
+                }
+            }
+
+            override fun onNullBinding(name: ComponentName?) {
+                remote = null
+                connection = null
+                serviceArgs = null
+                bindingInProgress = false
+                mainHandler.post {
+                    lastError = "O Shizuku iniciou, mas não forneceu o serviço do mapeador"
+                    val callbacks = pendingCallbacks.toList()
+                    pendingCallbacks.clear()
+                    callbacks.forEach { it(false, lastError) }
+                }
+            }
         }
         connection = serviceConnection
+        serviceArgs = args
+        bindingInProgress = true
         try {
             Shizuku.bindUserService(args, serviceConnection)
         } catch (error: Throwable) {
             connection = null
+            serviceArgs = null
+            bindingInProgress = false
             lastError = error.message ?: "Não foi possível iniciar o serviço"
             Log.e(TAG, "bindUserService falhou", error)
             val callbacks = pendingCallbacks.toList()
@@ -97,11 +161,15 @@ object ShizukuBridge {
             return
         }
         mainHandler.postDelayed({
-            if (remote == null) {
+            if (remote == null && connection === serviceConnection) {
                 val callbacks = pendingCallbacks.toList()
                 pendingCallbacks.clear()
                 connection = null
+                serviceArgs = null
+                bindingInProgress = false
                 lastError = "Tempo esgotado ao iniciar o serviço Shizuku"
+                runCatching { Shizuku.unbindUserService(args, serviceConnection, true) }
+                    .onFailure { Log.w(TAG, "Não foi possível cancelar o vínculo Shizuku expirado", it) }
                 callbacks.forEach { it(false, lastError) }
             }
         }, bindTimeoutToken, 8000L)
@@ -114,7 +182,11 @@ object ShizukuBridge {
         return try {
             data.writeInterfaceToken(EngineUserService.DESCRIPTOR)
             fill(data)
-            binder.transact(code, data, reply, 0)
+            if (!binder.transact(code, data, reply, 0)) {
+                lastError = "O serviço Shizuku não reconheceu a operação $code"
+                Log.e(TAG, lastError)
+                return false
+            }
             read(reply)
             true
         } catch (error: Throwable) {
