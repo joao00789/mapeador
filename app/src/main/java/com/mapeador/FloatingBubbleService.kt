@@ -441,6 +441,7 @@ class FloatingBubbleService : Service() {
             appendLine("Toques com falha: ${json.optInt("touchesFailed", 0)}")
             appendLine("Movimentos relativos aceitos: ${json.optInt("relativeMouseMovesSent", 0)}")
             appendLine("Movimentos relativos recusados: ${json.optInt("relativeMouseMovesFailed", 0)}")
+            appendLine("Entrada da câmera: ${json.optString("cameraInput", "indisponível")}")
             appendLine("Modo do mouse: ${json.optString("mouseMode", "-")}")
             appendLine("Última tecla: ${json.optString("lastKey", "-")}")
             if (json.optString("lastError").isNotBlank()) appendLine("Último erro: ${json.optString("lastError")}")

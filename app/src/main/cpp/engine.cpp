@@ -23,6 +23,8 @@ constexpr float SWIPE_DISTANCE_PX = 96.0f;
 constexpr float MAX_MOUSE_SENSITIVITY = 3.0f;
 constexpr auto MOUSE_MOVE_BATCH_INTERVAL = std::chrono::milliseconds(2);
 constexpr float DEFAULT_JOYSTICK_RANGE_PX = 120.0f;
+constexpr float CAMERA_REGION_FRACTION = 0.35f;
+constexpr float MIN_CAMERA_REGION_PX = 64.0f;
 constexpr int JOYSTICK_RELEASE_GRACE_MS = 80;
 
 enum Direction { DIR_UP = 0, DIR_DOWN = 1, DIR_LEFT = 2, DIR_RIGHT = 3 };
@@ -163,6 +165,8 @@ void Engine::setForeground(bool foreground) {
         updateMouseDeviceGrab();
         if (!foreground) {
             releaseAllFingers();
+        } else if (mouseAimMode_ && !paused_ && !editorMode_) {
+            startMouseLookTouch();
         }
     }
 }
@@ -203,7 +207,11 @@ void Engine::setEditorMode(bool editorMode) {
     bool was = editorMode_.exchange(editorMode);
     if (was != editorMode) {
         std::lock_guard<std::mutex> lock(lock_);
-        if (editorMode) releaseAllFingers();
+        if (editorMode) {
+            releaseAllFingers();
+        } else if (foreground_ && mouseAimMode_ && !paused_) {
+            startMouseLookTouch();
+        }
         updateMouseDeviceGrab();
     }
 }
@@ -252,6 +260,8 @@ std::string Engine::diagnostics() {
     root.set("lastError", json::Value::fromString(lastInjectionError_));
     root.set("lastKey", json::Value::fromString(lastKeyPressed_));
     root.set("mouseMode", json::Value::fromString(mouseAimMode_ ? "MIRA" : "CURSOR"));
+    root.set("cameraInput", json::Value::fromString(
+        usesTouchCameraInput() ? "TOUCH_DRAG" : "RELATIVE_MOUSE"));
     root.set("package", json::Value::fromString(packageName_));
     json::Value devicesArr = json::Value::makeArray();
     for (const auto &d : evdev_.snapshotDevices()) {
@@ -318,6 +328,7 @@ void Engine::releaseAllFingers() {
     freeMouseLeftFinger_ = -1;
     freeMouseRightFinger_ = -1;
     freeMouseMiddleFinger_ = -1;
+    mouseLookFinger_ = -1;
 }
 
 void Engine::injectAllFingers(int action) {
@@ -442,6 +453,70 @@ void Engine::toggleMouseMode() {
     resetMouseMotion();
     cursorX_ = screenWidth_ / 2.0f;
     cursorY_ = screenHeight_ / 2.0f;
+    if (mouseAimMode_ && foreground_ && !paused_ && !editorMode_) {
+        startMouseLookTouch();
+    }
+}
+
+bool Engine::usesTouchCameraInput() const {
+    return packageName_ == "com.dts.freefireth" ||
+        packageName_ == "com.dts.freefiremax";
+}
+
+void Engine::startMouseLookTouch() {
+    if (mouseLookFinger_ >= 0 || !usesTouchCameraInput() ||
+        !foreground_ || paused_ || editorMode_) return;
+    const auto control = std::find_if(
+        keymap_.controls.begin(),
+        keymap_.controls.end(),
+        [](const Control &candidate) { return candidate.type == ControlType::MouseLook; });
+    if (control == keymap_.controls.end()) return;
+    mouseLookX_ = pixelX(*control);
+    mouseLookY_ = pixelY(*control);
+    mouseLookFinger_ = fingerDown(mouseLookX_, mouseLookY_);
+}
+
+void Engine::moveMouseLookTouch(int dx, int dy) {
+    if (mouseLookFinger_ < 0) startMouseLookTouch();
+    if (mouseLookFinger_ < 0) return;
+
+    const auto control = std::find_if(
+        keymap_.controls.begin(),
+        keymap_.controls.end(),
+        [](const Control &candidate) { return candidate.type == ControlType::MouseLook; });
+    if (control == keymap_.controls.end()) return;
+
+    const float anchorX = pixelX(*control);
+    const float anchorY = pixelY(*control);
+    const float radiusX = std::max(screenWidth_ * CAMERA_REGION_FRACTION, MIN_CAMERA_REGION_PX);
+    const float radiusY = std::max(screenHeight_ * CAMERA_REGION_FRACTION, MIN_CAMERA_REGION_PX);
+    const float left = std::max(0.0f, anchorX - radiusX);
+    const float right = std::min(screenWidth_ - 1.0f, anchorX + radiusX);
+    const float top = std::max(0.0f, anchorY - radiusY);
+    const float bottom = std::min(screenHeight_ - 1.0f, anchorY + radiusY);
+    const float scaleX = (control->sensitivityX / 100.0f) * MAX_MOUSE_SENSITIVITY;
+    const float scaleY = (control->sensitivityY / 100.0f) * MAX_MOUSE_SENSITIVITY;
+    const float deltaX = dx * scaleX;
+    const float deltaY = dy * scaleY;
+    float nextX = mouseLookX_ + deltaX;
+    float nextY = mouseLookY_ + deltaY;
+
+    if (nextX < left || nextX > right || nextY < top || nextY > bottom) {
+        const int previousFinger = mouseLookFinger_;
+        const int replacementFinger = fingerDown(anchorX, anchorY);
+        if (replacementFinger >= 0) {
+            fingerUp(previousFinger);
+            mouseLookFinger_ = replacementFinger;
+            mouseLookX_ = anchorX;
+            mouseLookY_ = anchorY;
+            nextX = mouseLookX_ + deltaX;
+            nextY = mouseLookY_ + deltaY;
+        }
+    }
+
+    mouseLookX_ = clampf(nextX, left, right);
+    mouseLookY_ = clampf(nextY, top, bottom);
+    fingerMove(mouseLookFinger_, mouseLookX_, mouseLookY_);
 }
 
 void Engine::forwardFreeMouseButton(const std::string &name, bool down) {
@@ -528,6 +603,8 @@ void Engine::onKey(const std::string &name, bool down) {
                 releaseAllFingers();
                 cursorX_ = screenWidth_ / 2.0f;
                 cursorY_ = screenHeight_ / 2.0f;
+            } else if (mouseAimMode_ && foreground_ && !editorMode_) {
+                startMouseLookTouch();
             }
         }
         return;
@@ -633,19 +710,21 @@ void Engine::processMouseMove(int dx, int dy) {
     if (dx == 0 && dy == 0) return;
     if (mouseAimMode_) {
         if (foreground_.load() && !editorMode_.load() && !paused_.load() && mouseGrabActive_) {
-            float sensX = 50, sensY = 50;
-            for (size_t i = 0; i < keymap_.controls.size(); i++) {
-                if (keymap_.controls[i].type == ControlType::MouseLook) {
-                    sensX = keymap_.controls[i].sensitivityX;
-                    sensY = keymap_.controls[i].sensitivityY;
-                    break;
+            if (usesTouchCameraInput()) {
+                moveMouseLookTouch(dx, dy);
+            } else {
+                float sensX = 50, sensY = 50;
+                for (const Control &control : keymap_.controls) {
+                    if (control.type == ControlType::MouseLook) {
+                        sensX = control.sensitivityX;
+                        sensY = control.sensitivityY;
+                        break;
+                    }
                 }
-            }
-            float scaleX = (sensX / 100.0f) * MAX_MOUSE_SENSITIVITY;
-            float scaleY = (sensY / 100.0f) * MAX_MOUSE_SENSITIVITY;
-            JNIEnv *env = currentEnv();
-            if (env) {
-                if (androidApiInjectRelativeMouse(
+                float scaleX = (sensX / 100.0f) * MAX_MOUSE_SENSITIVITY;
+                float scaleY = (sensY / 100.0f) * MAX_MOUSE_SENSITIVITY;
+                JNIEnv *env = currentEnv();
+                if (env && androidApiInjectRelativeMouse(
                         env,
                         androidApiUptimeMillis(env),
                         dx * scaleX,

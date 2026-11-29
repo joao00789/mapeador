@@ -65,10 +65,11 @@ não observa eventos enquanto a atividade está em segundo plano.
   para evitar o cursor duplicado do Android. A seta própria acompanha o mouse
   quando ele está livre; o editor reserva o mouse e desenha seu próprio ponteiro
   sobre o keymap. No modo capturado, os botões podem acionar os controles
-  mapeados e o movimento relativo é encaminhado com sensibilidade linear. Os
-  gestos touchscreen, incluindo o joystick, mantêm o mesmo `downTime` durante
-  todo o arrasto. A compatibilidade do movimento da câmera depende do jogo e
-  precisa ser confirmada em aparelho real.
+  mapeados. Para Free Fire e Free Fire MAX, a câmera usa um arrasto touchscreen
+  contínuo na posição do controle Mouse FPS; nos demais jogos, usa movimento
+  relativo. Os gestos touchscreen, incluindo o joystick, mantêm o mesmo
+  `downTime` durante todo o arrasto. A compatibilidade ainda precisa ser
+  confirmada em aparelho real.
 - O editor de keymap ainda usa a implementação existente de overlay e motor;
   esta atualização não declara a injeção funcional em jogos.
   Suporta os tipos: Toque, Deslizar, Mouse Pick, Joystick (WASD/Setas),

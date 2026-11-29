@@ -239,7 +239,11 @@ class KeymapEditorOverlay(
         val bar = buildTopBar(context,
             onExit = { hide(); onExit() },
             onAdd = { type ->
-                val control = Control(type = type, x = 0.5f, y = 0.6f)
+                val control = if (type == ControlType.MOUSE_LOOK) {
+                    Control(type = type, x = 0.75f, y = 0.5f)
+                } else {
+                    Control(type = type, x = 0.5f, y = 0.6f)
+                }
                 if (type == ControlType.JOYSTICK) control.key = "WASD"
                 keymap.controls += control
                 onSave(keymap)

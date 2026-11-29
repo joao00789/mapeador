@@ -89,6 +89,9 @@ private:
     bool mouseAimMode_ = false;
     float cursorX_ = 0.5f;
     float cursorY_ = 0.5f;
+    int mouseLookFinger_ = -1;
+    float mouseLookX_ = 0;
+    float mouseLookY_ = 0;
     bool mouseGrabActive_ = false;
     int freeMouseLeftFinger_ = -1;
     int freeMouseRightFinger_ = -1;
@@ -145,6 +148,9 @@ private:
     void moveJoystick(int controlIndex, int direction, bool down);
     void pressMouseDrag(int controlIndex);
     void toggleMouseMode();
+    void startMouseLookTouch();
+    void moveMouseLookTouch(int dx, int dy);
+    bool usesTouchCameraInput() const;
     void updateMouseDeviceGrab();
     void forwardFreeMouseButton(const std::string &name, bool down);
     void resetMouseMotion();
