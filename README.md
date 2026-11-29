@@ -71,7 +71,8 @@ não observa eventos enquanto a atividade está em segundo plano.
   Free Fire MAX, a câmera usa um arrasto touchscreen contínuo na posição do
   controle Mouse FPS; nos demais jogos, usa movimento relativo. Os controles
   usam as dimensões físicas completas da tela. A compatibilidade ainda precisa
-  ser confirmada em aparelho real.
+  ser confirmada em aparelho real. A seta personalizada cobre as janelas do B13
+  e a sessão mapeada; fora delas, o cursor continua sob controle do Android.
 - O editor de keymap ainda usa a implementação existente de overlay e motor;
   esta atualização não declara a injeção funcional em jogos.
   Suporta os tipos: Toque, Deslizar, Mouse Pick, Joystick (WASD/Setas),
