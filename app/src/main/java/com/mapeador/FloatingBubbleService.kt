@@ -117,7 +117,12 @@ class FloatingBubbleService : Service() {
             if (cursor.size >= 3 && cursorPollingEnabled) {
                 mainHandler.post {
                     if (cursorPollingEnabled) {
-                        indicatorsView?.updateCursor(cursor[0], cursor[1], cursor[2] > 0.5f)
+                        val editorShowing = editorOverlay?.isShowing == true
+                        if (editorShowing) {
+                            editorOverlay?.updateMouseCursor(cursor[0], cursor[1], true)
+                        } else {
+                            indicatorsView?.updateCursor(cursor[0], cursor[1], cursor[2] > 0.5f)
+                        }
                     }
                 }
             }
@@ -261,9 +266,9 @@ class FloatingBubbleService : Service() {
         }
         val editorShowing = editorOverlay?.isShowing == true
         indicatorsView?.visibility = if (foreground && !editorShowing) View.VISIBLE else View.GONE
-        cursorPollingEnabled =
-            foreground && mouseDeviceGrabbed && !mouseCaptured && !editorShowing
+        cursorPollingEnabled = foreground && mouseDeviceGrabbed && (editorShowing || !mouseCaptured)
         indicatorsView?.setCursorVisible(cursorPollingEnabled)
+        if (!editorShowing) editorOverlay?.updateMouseCursor(0f, 0f, false)
     }
 
     // ---------------------------------------------------------------- keymap persistence
@@ -434,6 +439,8 @@ class FloatingBubbleService : Service() {
             appendLine("Injeção de toques: ${json.optString("injectionPath", "indisponível")}")
             appendLine("Toques enviados: ${json.optInt("touchesSent", 0)}")
             appendLine("Toques com falha: ${json.optInt("touchesFailed", 0)}")
+            appendLine("Movimentos relativos aceitos: ${json.optInt("relativeMouseMovesSent", 0)}")
+            appendLine("Movimentos relativos recusados: ${json.optInt("relativeMouseMovesFailed", 0)}")
             appendLine("Modo do mouse: ${json.optString("mouseMode", "-")}")
             appendLine("Última tecla: ${json.optString("lastKey", "-")}")
             if (json.optString("lastError").isNotBlank()) appendLine("Último erro: ${json.optString("lastError")}")

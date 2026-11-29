@@ -76,6 +76,8 @@ private:
     int screenHeight_ = 1080;
     int screenOriginX_ = 0;
     int screenOriginY_ = 0;
+    int64_t touchDownTimeMs_ = 0;
+    int64_t lastTouchEventTimeMs_ = 0;
 
     std::atomic<bool> running_{false};
     std::atomic<bool> foreground_{false};
@@ -106,6 +108,8 @@ private:
 
     std::atomic<int> touchesSent_{0};
     std::atomic<int> touchesFailed_{0};
+    std::atomic<int> relativeMouseMovesSent_{0};
+    std::atomic<int> relativeMouseMovesFailed_{0};
     std::string lastInjectionError_;
     std::string injectionPathDescription_;
     std::string lastKeyPressed_;

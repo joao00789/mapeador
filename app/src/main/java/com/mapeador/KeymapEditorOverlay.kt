@@ -26,6 +26,7 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import kotlin.math.hypot
+import org.json.JSONObject
 
 private val MUTED_ARGB = B13Theme.MUTED_ARGB
 
@@ -71,6 +72,18 @@ class EditorCanvasView(
     private var lastTapAtMs = 0L
     private var lastTapX = 0f
     private var lastTapY = 0f
+    private var mouseCursorVisible = false
+    private var mouseCursorX = 0f
+    private var mouseCursorY = 0f
+    private val mouseCursorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+    private val mouseCursorOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+    }
     private val longPressRunnable = Runnable {
         if (activeIndex in keymap.controls.indices && !moved) {
             keymap.controls.removeAt(activeIndex)
@@ -82,6 +95,13 @@ class EditorCanvasView(
     }
 
     private fun baseRadiusPx(control: Control) = (56f * control.sizeScale).coerceIn(28f, 160f)
+
+    fun updateMouseCursor(x: Float, y: Float, visible: Boolean) {
+        mouseCursorX = x
+        mouseCursorY = y
+        mouseCursorVisible = visible
+        invalidate()
+    }
 
     private fun hitTest(x: Float, y: Float): Int {
         for (index in keymap.controls.indices.reversed()) {
@@ -120,6 +140,22 @@ class EditorCanvasView(
                 if (c.key.equals("SETAS", true)) "Setas" else "WASD"
             } else if (c.key.isBlank() || c.key == "Tecla?") "?" else c.key
             canvas.drawText(label, cx, cy + 10f, textPaint)
+        }
+        if (mouseCursorVisible) {
+            val x = mouseCursorX
+            val y = mouseCursorY
+            val pointer = android.graphics.Path().apply {
+                moveTo(x, y)
+                lineTo(x, y + 36f)
+                lineTo(x + 10f, y + 28f)
+                lineTo(x + 18f, y + 40f)
+                lineTo(x + 24f, y + 34f)
+                lineTo(x + 15f, y + 22f)
+                lineTo(x + 24f, y + 18f)
+                close()
+            }
+            canvas.drawPath(pointer, mouseCursorPaint)
+            canvas.drawPath(pointer, mouseCursorOutlinePaint)
         }
     }
 
@@ -183,6 +219,7 @@ class KeymapEditorOverlay(
     private val onExit: () -> Unit,
 ) {
     private var root: FrameLayout? = null
+    private var canvasView: EditorCanvasView? = null
 
     fun show() {
         if (root != null) return
@@ -196,6 +233,7 @@ class KeymapEditorOverlay(
                 canvas.invalidate()
             }, onSaved = { onSave(keymap); canvas.invalidate() })
         }, onChanged = { onSave(keymap) })
+        canvasView = canvas
         container.addView(canvas, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val bar = buildTopBar(context,
@@ -241,9 +279,14 @@ class KeymapEditorOverlay(
         ShizukuBridge.setKeyCapture(false)
         root?.let { runCatching { windowManager.removeView(it) } }
         root = null
+        canvasView = null
     }
 
     val isShowing: Boolean get() = root != null
+
+    fun updateMouseCursor(x: Float, y: Float, visible: Boolean) {
+        canvasView?.updateMouseCursor(x, y, visible)
+    }
 }
 
 // ---------------------------------------------------------------- small UI helpers
@@ -360,11 +403,20 @@ private fun physicalKeyCaptureRow(context: Context, initialKey: String, onCaptur
     }
     val captureButton = accentButton(context, "\uD83C\uDFAE Pressione para capturar") {}
     captureButton.setOnClickListener {
+        if (!ShizukuBridge.isBound) {
+            Toast.makeText(context, "O serviço do Shizuku não está conectado. Feche e reabra o painel do jogo.", Toast.LENGTH_LONG).show()
+            return@setOnClickListener
+        }
         pollRunnable?.let(handler::removeCallbacks)
         attempts = 0
         captureButton.text = "Aguardando... pressione uma tecla"
         captureButton.background = pillDrawable(Color.argb(255, 90, 90, 90), density = density)
-        ShizukuBridge.setKeyCapture(true)
+        if (!ShizukuBridge.setKeyCapture(true)) {
+            captureButton.text = "\uD83C\uDFAE Pressione para capturar"
+            captureButton.background = pillDrawable(B13Theme.ACCENT_ARGB, density = density)
+            Toast.makeText(context, "Não foi possível iniciar a captura pelo serviço Shizuku.", Toast.LENGTH_LONG).show()
+            return@setOnClickListener
+        }
         val runnable = object : Runnable {
             override fun run() {
                 val captured = ShizukuBridge.consumeCapturedKey()
@@ -379,7 +431,17 @@ private fun physicalKeyCaptureRow(context: Context, initialKey: String, onCaptur
                         ShizukuBridge.setKeyCapture(false)
                         captureButton.text = "\uD83C\uDFAE Pressione para capturar"
                         captureButton.background = pillDrawable(B13Theme.ACCENT_ARGB, density = density)
-                        Toast.makeText(context, "Nada foi detectado. O serviço Shizuku está conectado?", Toast.LENGTH_LONG).show()
+                        val state = runCatching { JSONObject(ShizukuBridge.diagnostics()) }.getOrNull()
+                        val message = when {
+                            !ShizukuBridge.isBound -> "A conexão com o serviço Shizuku foi perdida. Reabra o painel do jogo."
+                            state == null || !state.optBoolean("running", false) ->
+                                "O serviço Shizuku está conectado, mas o motor não está ativo."
+                            state.optInt("deviceCount", 0) == 0 ->
+                                "Shizuku está ativo, mas não encontrou teclado ou mouse em /dev/input. Reconecte o dispositivo e tente novamente."
+                            else ->
+                                "Shizuku está ativo e lendo ${state.optInt("deviceCount")} dispositivo(s), mas nenhuma tecla foi recebida. Verifique a conexão USB e tente novamente."
+                        }
+                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                     } else {
                         handler.postDelayed(this, 150L)
                     }

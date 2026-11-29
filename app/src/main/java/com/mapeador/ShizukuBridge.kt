@@ -52,7 +52,7 @@ object ShizukuBridge {
             .daemon(false)
             .processNameSuffix("engine")
             .tag("mapeador-engine")
-            .version(2)
+            .version(3)
 
         val serviceConnection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -61,7 +61,9 @@ object ShizukuBridge {
                     mainHandler.removeCallbacksAndMessages(bindTimeoutToken)
                     val callbacks = pendingCallbacks.toList()
                     pendingCallbacks.clear()
-                    if (binder == null) {
+                    if (binder == null || !binder.isBinderAlive) {
+                        remote = null
+                        connection = null
                         lastError = "O serviço Shizuku não respondeu"
                         callbacks.forEach { it(false, lastError) }
                     } else {
@@ -74,6 +76,12 @@ object ShizukuBridge {
             override fun onServiceDisconnected(name: ComponentName?) {
                 remote = null
                 connection = null
+                mainHandler.post {
+                    val callbacks = pendingCallbacks.toList()
+                    pendingCallbacks.clear()
+                    lastError = "A conexão com o serviço Shizuku foi encerrada"
+                    callbacks.forEach { it(false, lastError) }
+                }
             }
         }
         connection = serviceConnection

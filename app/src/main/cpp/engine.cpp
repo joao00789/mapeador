@@ -168,7 +168,7 @@ void Engine::setForeground(bool foreground) {
 }
 
 void Engine::updateMouseDeviceGrab() {
-    const bool shouldGrab = running_ && foreground_ && !editorMode_;
+    const bool shouldGrab = running_ && foreground_;
     const bool wasGrabbed = mouseGrabActive_;
     const int nodes = evdev_.setMouseGrabbed(shouldGrab);
     mouseGrabActive_ = shouldGrab && nodes > 0;
@@ -235,7 +235,8 @@ std::string Engine::diagnostics() {
     root.set("foreground", json::Value::fromBool(foreground_));
     root.set("editorMode", json::Value::fromBool(editorMode_));
     root.set("paused", json::Value::fromBool(paused_));
-    root.set("mouseCaptured", json::Value::fromBool(mouseAimMode_ && mouseGrabActive_));
+    root.set("mouseCaptured", json::Value::fromBool(
+        mouseAimMode_ && mouseGrabActive_ && !editorMode_));
     root.set("mouseDeviceGrabbed", json::Value::fromBool(mouseGrabActive_));
     root.set("deviceCount", json::Value::fromNumber(evdev_.deviceCount()));
     root.set("screenWidth", json::Value::fromNumber(screenWidth_));
@@ -246,6 +247,8 @@ std::string Engine::diagnostics() {
     root.set("injectionAvailable", json::Value::fromBool(androidApiInjectionAvailable()));
     root.set("touchesSent", json::Value::fromNumber(touchesSent_));
     root.set("touchesFailed", json::Value::fromNumber(touchesFailed_));
+    root.set("relativeMouseMovesSent", json::Value::fromNumber(relativeMouseMovesSent_));
+    root.set("relativeMouseMovesFailed", json::Value::fromNumber(relativeMouseMovesFailed_));
     root.set("lastError", json::Value::fromString(lastInjectionError_));
     root.set("lastKey", json::Value::fromString(lastKeyPressed_));
     root.set("mouseMode", json::Value::fromString(mouseAimMode_ ? "MIRA" : "CURSOR"));
@@ -268,6 +271,10 @@ std::string Engine::diagnostics() {
 
 int Engine::fingerDown(float x, float y) {
     if (fingers_.size() >= MAX_FINGERS) return -1;
+    if (fingers_.empty()) {
+        JNIEnv *env = currentEnv();
+        touchDownTimeMs_ = env ? androidApiUptimeMillis(env) : 0;
+    }
     int id = -1;
     for (int candidate = 0; candidate < MAX_FINGERS; candidate++) {
         bool used = std::any_of(fingers_.begin(), fingers_.end(),
@@ -299,6 +306,10 @@ void Engine::fingerUp(int id) {
         : (ACTION_POINTER_UP | ((int) index << ACTION_POINTER_INDEX_SHIFT));
     injectAllFingers(action);
     fingers_.erase(it);
+    if (fingers_.empty()) {
+        touchDownTimeMs_ = 0;
+        lastTouchEventTimeMs_ = 0;
+    }
 }
 
 void Engine::releaseAllFingers() {
@@ -320,8 +331,10 @@ void Engine::injectAllFingers(int action) {
         xs.push_back(f.x + screenOriginX_);
         ys.push_back(f.y + screenOriginY_);
     }
-    int64_t now = androidApiUptimeMillis(env);
-    bool ok = androidApiInjectTouch(env, now, now, action, (int) ids.size(), ids.data(), xs.data(), ys.data());
+    int64_t now = std::max(androidApiUptimeMillis(env), lastTouchEventTimeMs_ + 1);
+    lastTouchEventTimeMs_ = now;
+    int64_t downTime = touchDownTimeMs_ > 0 ? touchDownTimeMs_ : now;
+    bool ok = androidApiInjectTouch(env, downTime, now, action, (int) ids.size(), ids.data(), xs.data(), ys.data());
     if (ok) touchesSent_++;
     else { touchesFailed_++; lastInjectionError_ = "Falha ao injetar toque"; }
 }
@@ -631,12 +644,17 @@ void Engine::processMouseMove(int dx, int dy) {
             float scaleX = (sensX / 100.0f) * MAX_MOUSE_SENSITIVITY;
             float scaleY = (sensY / 100.0f) * MAX_MOUSE_SENSITIVITY;
             JNIEnv *env = currentEnv();
-            if (env && !androidApiInjectRelativeMouse(
-                    env,
-                    androidApiUptimeMillis(env),
-                    dx * scaleX,
-                    dy * scaleY)) {
-                lastInjectionError_ = "Falha ao encaminhar movimento relativo do mouse";
+            if (env) {
+                if (androidApiInjectRelativeMouse(
+                        env,
+                        androidApiUptimeMillis(env),
+                        dx * scaleX,
+                        dy * scaleY)) {
+                    relativeMouseMovesSent_++;
+                } else {
+                    relativeMouseMovesFailed_++;
+                    lastInjectionError_ = "Falha ao encaminhar movimento relativo do mouse";
+                }
             }
         }
     } else {
