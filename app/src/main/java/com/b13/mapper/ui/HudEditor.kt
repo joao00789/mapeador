@@ -65,17 +65,18 @@ fun HudEditorScreen(pm: ProfileManager, profiles: List<GameProfile>, activeId: S
             text = {
                 LazyVerticalGrid(columns = GridCells.Fixed(2), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(320.dp)) {
                     items(ComponentType.values().toList()) { type ->
+                        // label precisa estar fora do onClick: o Text do botão usa ele também
+                        val label = when (type) {
+                            ComponentType.TOQUE -> "TOQUE"
+                            ComponentType.DESLIZAR -> "DESLIZAR"
+                            ComponentType.ROLAR_MOUSE -> "ROLAR"
+                            ComponentType.MACRO -> "MACRO"
+                            ComponentType.JOYSTICK -> "JOYSTICK"
+                            ComponentType.VISAO_FPS -> "VISÃO FPS"
+                            ComponentType.OLHAR_LIVRE -> "OLHAR LIVRE"
+                            ComponentType.SELECAO_MOUSE -> "SELEÇÃO"
+                        }
                         Button(onClick = {
-                            val label = when (type) {
-                                ComponentType.TOQUE -> "TOQUE"
-                                ComponentType.DESLIZAR -> "DESLIZAR"
-                                ComponentType.ROLAR_MOUSE -> "ROLAR"
-                                ComponentType.MACRO -> "MACRO"
-                                ComponentType.JOYSTICK -> "JOYSTICK"
-                                ComponentType.VISAO_FPS -> "VISÃO FPS"
-                                ComponentType.OLHAR_LIVRE -> "OLHAR LIVRE"
-                                ComponentType.SELECAO_MOUSE -> "SELEÇÃO"
-                            }
                             persist(buttons + HudButton(label = label, keyCode = KeyEvent.KEYCODE_G, x = 0.5f, y = 0.5f, componentType = type))
                             showComponents = false
                         }) { Text(label, fontSize = 12.sp) }
