@@ -6,6 +6,11 @@ enum class DeviceType { MOUSE_USB, MOUSE_BT, KEYBOARD_USB, KEYBOARD_BT, GAMEPAD_
 enum class InputKind { KEY, MOUSE_BUTTON, GAMEPAD_BUTTON, ANALOG }
 enum class ActionType { TAP, HOLD, SWIPE, ANALOG_MOVE }
 
+/** Componentes do editor de keymap, como no editor do vídeo de referência. */
+enum class ComponentType {
+    TOQUE, DESLIZAR, ROLAR_MOUSE, MACRO, JOYSTICK, VISAO_FPS, OLHAR_LIVRE, SELECAO_MOUSE
+}
+
 data class DeviceInfo(
     val id: Int,
     val name: String,
@@ -31,6 +36,7 @@ data class HudButton(
     val opacity: Float = 0.8f,
     val action: ActionType = ActionType.TAP,
     val holdMs: Long = 0L,
+    val componentType: ComponentType = ComponentType.TOQUE,
 )
 
 data class AnalogStick(
@@ -56,16 +62,22 @@ data class GameProfile(
     val analogSensitivity: Float = 1.0f,
     val globalOpacity: Float = 0.85f,
     val vibration: Boolean = false,
+    // Visão FPS (mira com o mouse), como no editor do vídeo
+    val fpsSensH: Float = 350f,
+    val fpsSensV: Float = 350f,
+    val fpsAccel: Float = 7f,
+    val fpsAntiFreeze: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     companion object {
         fun defaultButtons() = listOf(
-            HudButton(label = "TIRO", keyCode = android.view.KeyEvent.KEYCODE_F, x = 0.82f, y = 0.72f, sizeDp = 72f),
+            HudButton(label = "TIRO", keyCode = android.view.KeyEvent.KEYCODE_F, x = 0.82f, y = 0.72f, sizeDp = 72f, componentType = ComponentType.TOQUE),
             HudButton(label = "PULO", keyCode = android.view.KeyEvent.KEYCODE_SPACE, x = 0.88f, y = 0.55f),
             HudButton(label = "AGACHAR", keyCode = android.view.KeyEvent.KEYCODE_C, x = 0.72f, y = 0.82f),
             HudButton(label = "CORRER", keyCode = android.view.KeyEvent.KEYCODE_SHIFT_LEFT, x = 0.30f, y = 0.55f),
             HudButton(label = "INTERAGIR", keyCode = android.view.KeyEvent.KEYCODE_E, x = 0.68f, y = 0.62f),
             HudButton(label = "RECARREGAR", keyCode = android.view.KeyEvent.KEYCODE_R, x = 0.82f, y = 0.38f, sizeDp = 56f),
+            HudButton(label = "VISÃO FPS", keyCode = null, x = 0.5f, y = 0.5f, sizeDp = 96f, componentType = ComponentType.VISAO_FPS),
         )
     }
 }

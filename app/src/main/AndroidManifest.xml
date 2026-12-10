@@ -21,7 +21,7 @@
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="B13 MAPPER PRO"
+        android:label="B13 MAUSE PRO"
         android:supportsRtl="true"
         android:theme="@style/Theme.B13Mapper"
         tools:targetApi="34">

@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             B13Theme {
-                var screen by remember { mutableStateOf(Screen.Home) }
+                var screen by remember { mutableStateOf(Screen.Jogos) }
                 var mappingOn by remember { mutableStateOf(false) }
                 AppNav(
                     screen = screen, onScreen = { screen = it },
@@ -118,15 +118,18 @@ class MainActivity : ComponentActivity() {
     // (O override estava gerando erro de compilação no Kotlin 2.0.)
 }
 
-enum class Screen { Home, Devices, HudEditor, Profiles, Settings, Help, Diagnostics }
+enum class Screen { Jogos, AddGame, Conta, Configuracoes, Shizuku, Editor, Dispositivos, Perfis, Ajuda, Diagnostico }
 
 @Composable
 fun B13Theme(content: @Composable () -> Unit) {
+    // B13 MAUSE PRO — vinho tinto, fundo claro como no app de referência
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Color(0xFF00E5FF), secondary = Color(0xFF7C4DFF),
-            background = Color(0xFF0B0F14), surface = Color(0xFF151B23),
-            onBackground = Color.White, onSurface = Color.White,
+        colorScheme = lightColorScheme(
+            primary = Color(0xFF7B1226), secondary = Color(0xFFA6192E),
+            tertiary = Color(0xFF5C0A18),
+            background = Color(0xFFF6EDEF), surface = Color.White,
+            onBackground = Color(0xFF2B0A12), onSurface = Color(0xFF2B0A12),
+            onPrimary = Color.White,
         ),
         content = content
     )

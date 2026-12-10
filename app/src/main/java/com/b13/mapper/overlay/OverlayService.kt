@@ -48,7 +48,7 @@ class OverlayService : Service() {
             getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
         }
         return NotificationCompat.Builder(this, channelId)
-            .setContentTitle("B13 MAPPER PRO ativo")
+            .setContentTitle("B13 MAUSE PRO ativo")
             .setContentText("Mapeamento em execução — toque no painel para parar")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()

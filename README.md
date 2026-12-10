@@ -1,6 +1,8 @@
-# B13 MAPPER PRO — Android
+# B13 MAUSE PRO — Android
 
 Mapeador real de teclado, mouse e controle para Android, com ativação via **Shizuku** e motor de entrada via **AccessibilityService**.
+
+Visual inspirado no app do vídeo de referência (biblioteca de jogos em carrossel, adicionar jogo, conta, configurações, assistente Shizuku em 3 passos, editor de keymap com componentes), com código próprio, cores **vinho tinto** e nome/logo **B13 MAUSE PRO**. Não foram copiados textos, imagens ou marca do app de referência, e o app **não inclui** Loteria nem VIP pago via Pix — a Conta é local (nível + check-in diário, sem compras).
 
 > **Honestidade técnica (importante):** o Shizuku sozinho NÃO injeta toques nem mapeia teclado/mouse em jogos. Ele só amplia permissões do sistema (ex.: conceder `SYSTEM_ALERT_WINDOW`, rodar comandos com privilégio ADB). O mapeamento de verdade neste projeto é feito por:
 > 1. `InputDevice` / `KeyEvent` / `MotionEvent` — detecção real de dispositivos físicos;

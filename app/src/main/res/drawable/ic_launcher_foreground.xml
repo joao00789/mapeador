@@ -6,9 +6,9 @@
     android:viewportHeight="108">
     <!-- Hexágono ciano com play central — logo B13 -->
     <path
-        android:fillColor="#00E5FF"
+        android:fillColor="#FFFFFF"
         android:pathData="M54,12 L92,34 L92,74 L54,96 L16,74 L16,34 Z" />
     <path
-        android:fillColor="#0B0F14"
+        android:fillColor="#7B1226"
         android:pathData="M46,36 L72,54 L46,72 Z" />
 </vector>

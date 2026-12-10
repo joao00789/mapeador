@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">B13 MAPPER PRO</string>
+    <string name="app_name">B13 MAUSE PRO</string>
     <string name="accessibility_desc">B13 Mapper usa acessibilidade para converter teclas, cliques e botões de controle em toques na tela, nos pontos configurados no HUD. Sem isso, o mapeamento não funciona.</string>
 </resources>
