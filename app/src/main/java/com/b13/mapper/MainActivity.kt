@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.lifecycleScope
+import com.b13.mapper.data.GameProfile
 import com.b13.mapper.device.DeviceManager
 import com.b13.mapper.engine.MapperService
 import com.b13.mapper.overlay.OverlayService
@@ -30,6 +31,7 @@ class MainActivity : ComponentActivity() {
 
     lateinit var deviceManager: DeviceManager
     lateinit var profileManager: ProfileManager
+    private val mappingOnState = mutableStateOf(false)
 
     private val overlayPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     private val importLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -46,15 +48,16 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             B13Theme {
-                var screen by remember { mutableStateOf(Screen.Jogos) }
-                var mappingOn by remember { mutableStateOf(false) }
+                val initial = if (intent.getStringExtra("open") == "editor") Screen.Editor else Screen.Jogos
+                var screen by remember { mutableStateOf(initial) }
+                var mappingOn by mappingOnState
                 AppNav(
                     screen = screen, onScreen = { screen = it },
                     mappingOn = mappingOn,
                     onToggleMapping = { on ->
-                        mappingOn = on
-                        if (on) startMapping() else stopMapping()
+                        if (on) mappingOn = startMapping() else { stopMapping(); mappingOn = false }
                     },
+                    onStartGame = { profile -> startGame(profile) },
                     onImport = { importLauncher.launch("application/json") },
                     onRequestOverlay = { requestOverlay() },
                     onRequestAccessibility = { openAccessibilitySettings() },
@@ -101,11 +104,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startMapping() {
-        if (!isAccessibilityOn()) { openAccessibilitySettings(); return }
-        if (!Settings.canDrawOverlays(this)) { requestOverlay(); return }
+    // Retorna true só quando o flutuante realmente foi iniciado.
+    // Antes retornava cedo sem avisar e o estado ficava "ligado" sem nada na tela.
+    private fun startMapping(): Boolean {
+        if (!isAccessibilityOn()) { openAccessibilitySettings(); return false }
+        if (!Settings.canDrawOverlays(this)) { requestOverlay(); return false }
         MapperService.instance?.setEnabled(true)
         startService(Intent(this, OverlayService::class.java))
+        return true
+    }
+
+    // Iniciar jogo: só abre o jogo quando o flutuante pode aparecer.
+    // Se faltar Acessibilidade ou Overlay, abre a tela de permissão em vez
+    // de abrir o jogo sem a bola B13.
+    private fun startGame(profile: GameProfile) {
+        if (!startMapping()) return
+        mappingOnState.value = true
+        packageManager.getLaunchIntentForPackage(profile.packageName)?.let { startActivity(it) }
     }
 
     private fun stopMapping() {

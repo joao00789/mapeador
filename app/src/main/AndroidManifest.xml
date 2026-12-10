@@ -18,6 +18,15 @@
     <!-- Shizuku -->
     <uses-permission android:name="rikka.shizuku.manager.permission.API_V23" />
 
+    <!-- Visibilidade de pacotes (Android 11+): sem isso o app só enxerga
+         alguns apps instalados e a lista "Adicionar jogo" fica incompleta -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
@@ -29,6 +38,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboard|keyboardHidden|screenLayout"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

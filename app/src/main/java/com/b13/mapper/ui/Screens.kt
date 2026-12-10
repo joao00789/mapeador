@@ -88,6 +88,7 @@ fun loadInstalledApps(context: Context): List<InstalledApp> {
 fun AppNav(
     screen: Screen, onScreen: (Screen) -> Unit,
     mappingOn: Boolean, onToggleMapping: (Boolean) -> Unit,
+    onStartGame: (GameProfile) -> Unit,
     onImport: () -> Unit, onRequestOverlay: () -> Unit,
     onRequestAccessibility: () -> Unit, onConnectShizuku: () -> Unit,
     onRefreshShizuku: () -> Unit,
@@ -146,7 +147,7 @@ fun AppNav(
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize().padding(16.dp)) {
             when (screen) {
-                Screen.Jogos -> JogosScreen(profiles, activeId, mappingOn, onToggleMapping, onScreen, profileManager, scope)
+                Screen.Jogos -> JogosScreen(profiles, activeId, mappingOn, onToggleMapping, onStartGame, onScreen, profileManager, scope)
                 Screen.AddGame -> AddGameScreen(profileManager, scope, onScreen)
                 Screen.Conta -> ContaScreen(onScreen)
                 Screen.Configuracoes -> ConfiguracoesScreen(onScreen, onRequestAccessibility, onRequestOverlay)
@@ -165,6 +166,7 @@ fun AppNav(
 fun JogosScreen(
     profiles: List<GameProfile>, activeId: String?,
     mappingOn: Boolean, onToggleMapping: (Boolean) -> Unit,
+    onStartGame: (GameProfile) -> Unit,
     onScreen: (Screen) -> Unit, pm: ProfileManager, scope: kotlinx.coroutines.CoroutineScope,
 ) {
     val context = LocalContext.current
@@ -221,12 +223,7 @@ fun JogosScreen(
             }
             Spacer(Modifier.height(4.dp))
             Button(
-                onClick = {
-                    val game = selected ?: return@Button
-                    onToggleMapping(true)
-                    val intent = context.packageManager.getLaunchIntentForPackage(game.packageName)
-                    if (intent != null) context.startActivity(intent)
-                },
+                onClick = { val game = selected ?: return@Button; onStartGame(game) },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Wine)
             ) { Text("Iniciar jogo", fontSize = 16.sp) }
@@ -235,7 +232,8 @@ fun JogosScreen(
                 OutlinedButton(onClick = { onScreen(Screen.Dispositivos) }) { Text("Dispositivos") }
                 OutlinedButton(onClick = { if (mappingOn) onToggleMapping(false) }) { Text("Parar mapeamento") }
             }
-            if (mappingOn) Text("Mapeamento ATIVO — abra o jogo e use o painel flutuante.")
+            if (mappingOn) Text("Mapeamento ATIVO — a bola B13 aparece sobre o jogo; toque nela para abrir o menu.")
+            Text("Se a bola B13 não aparecer sobre o jogo, confira em Configurações → Gerenciamento de permissões se Acessibilidade e Overlay estão ativos.", fontSize = 12.sp)
         }
     }
 }
@@ -249,6 +247,7 @@ fun AddGameScreen(pm: ProfileManager, scope: kotlinx.coroutines.CoroutineScope, 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Adicionar jogo", fontSize = 20.sp, fontWeight = FontWeight.Black)
         Text("Clique no jogo que deseja adicionar e depois clique em Aplicar para confirmar.", fontSize = 13.sp)
+        Text("${apps.size} apps encontrados", fontSize = 12.sp, fontWeight = FontWeight.Bold)
         if (apps.isEmpty()) Text("Carregando apps instalados…")
         LazyVerticalGrid(columns = GridCells.Fixed(4), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
             items(apps) { app ->
