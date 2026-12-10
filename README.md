@@ -1,22 +1,58 @@
-# Mapeador Android
+# B13 MAPPER PRO — Android
 
-Base inicial de um app Android para manter uma biblioteca local de apps e jogos,
-abri-los normalmente, guardar preferências e exibir um painel flutuante.
+Mapeador real de teclado, mouse e controle para Android, com ativação via **Shizuku** e motor de entrada via **AccessibilityService**.
 
-## Gerar o APK pelo GitHub
+> **Honestidade técnica (importante):** o Shizuku sozinho NÃO injeta toques nem mapeia teclado/mouse em jogos. Ele só amplia permissões do sistema (ex.: conceder `SYSTEM_ALERT_WINDOW`, rodar comandos com privilégio ADB). O mapeamento de verdade neste projeto é feito por:
+> 1. `InputDevice` / `KeyEvent` / `MotionEvent` — detecção real de dispositivos físicos;
+> 2. `MapperAccessibilityService` — intercepta teclas/botões e converte em `dispatchGesture()` (toque na tela) no ponto configurado no HUD;
+> 3. Overlay (`SYSTEM_ALERT_WINDOW`) — painel flutuante e HUD sobre o jogo.
+>
+> Jogos que bloqueiam Accessibility / gestos, ou que exigem root/injeção clandestina, **não serão mapeados** — o app mostra isso no Diagnóstico, em vez de fingir que funciona. Não há bypass de anti-cheat, root obrigatório ou injeção oculta.
 
-1. Envie este projeto para um repositório GitHub.
-2. Em **Actions**, execute **Build Android APK** (ou faça um push).
-3. Baixe o artefato `mapeador-debug-apk` da execução concluída.
+## Como abrir / gerar o APK
+1. Android Studio Hedgehog+ / Giraffe+
+2. Open > este projeto
+3. Sync Gradle (internet na primeira vez)
+4. Rodar num celular Android 10+ (emulador não testa mouse/teclado físico nem Shizuku direito)
 
-O workflow gera um APK de depuração, que não é destinado à publicação na Play Store.
-Instale o Shizuku separadamente e inicie-o no aparelho antes de solicitar a
-permissão pelo Mapeador.
+**APK pelo GitHub (repositório `joao00789/mapeador`):** o workflow `.github/workflows/build-apk.yml` já existe no repo e roda a cada push — Gradle 8.9, Java 17, SDK 35, `assembleDebug`. O artefato sai como `mapeador-debug-apk` na aba Actions da execução. O projeto aqui usa Groovy DSL, `compileSdk/targetSdk 35` e AGP 8.7.3 justamente para casar com esse workflow. APK de depuração, não destinado à Play Store.
 
-## Escopo desta versão
+## Fluxo de uso real
+1. Instale o **Shizuku** (Play Store) e inicie pelo PC/ADB ou sem fio, conforme o app Shizuku pede.
+2. No B13: **Conectar Shizuku** > autorizar.
+3. Ative o serviço de acessibilidade: **B13 Mapper > Ativar Acessibilidade**.
+4. Conceda **Sobrepor a outros apps**.
+5. Conecte mouse/teclado/controle USB ou Bluetooth — eles aparecem em **Dispositivos** com nome, tipo e teste.
+6. **Adicionar jogo** > escolha o pacote instalado > crie um perfil.
+7. **Editor de HUD**: arraste os botões, redimensione, associe tecla/mouse/controle, ajuste opacidade.
+8. **Iniciar mapeamento** > abra o jogo > painel flutuante controla parar/editar.
 
-A biblioteca e os controles de sensibilidade, aceleração, suspensão e captura
-salvam preferências no próprio dispositivo. O painel flutuante precisa da
-permissão "Exibir sobre outros apps", concedida manualmente nas configurações do
-Android. A integração Shizuku solicita a permissão do serviço, mas não executa
-comandos privilegiados para injetar mouse ou teclas em outros aplicativos.
+## Estrutura
+```
+app/src/main/java/com/b13/mapper/
+  MainActivity.kt            UI principal (Compose, Material 3)
+  ui/                        Telas: Home, Devices, HudEditor, Profiles, Settings, Help, Diagnostics
+  engine/MapperService.kt    AccessibilityService + motor de entrada
+  engine/InputEngine.kt      Mapa tecla->ação, anti-duplicata, zona morta
+  device/DeviceManager.kt    InputDevice, InputManager, teste de botões
+  profile/ProfileManager.kt  Perfis por jogo, JSON, export/import, autosave
+  overlay/OverlayService.kt  Painel flutuante + HUD
+  shizuku/ShizukuManager.kt  Verificação, binder, permissão, status
+  data/Models.kt             Profile, HudButton, AnalogStick, GameInfo
+AndroidManifest.xml          Permissões reais declaradas
+```
+
+## Permissões pedidas — e por quê
+| Permissão | Para quê |
+|---|---|
+| AccessibilityService | Interceptar teclas e disparar toques via `dispatchGesture` |
+| SYSTEM_ALERT_WINDOW | HUD e painel flutuante sobre o jogo |
+| FOREGROUND_SERVICE | Manter o motor rodando sem ser morto |
+| BLUETOOTH_CONNECT / USB | Listar e testar dispositivos |
+| Shizuku | Conceder permissões / diagnósticos avançados via ADB |
+
+## Limitações conhecidas
+- `dispatchGesture` só funciona com o serviço de acessibilidade ativo.
+- Alguns jogos ignoram gestos de acessibilidade ou detectam overlay — o Diagnóstico avisa.
+- Captura de ponteiro (`requestPointerCapture`) só em Android 8+ e depende do app em foco.
+- Sem Shizuku o app funciona no modo básico (acessibilidade + overlay), sem os recursos extras via ADB.
