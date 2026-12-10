@@ -113,10 +113,9 @@ class MainActivity : ComponentActivity() {
         stopService(Intent(this, OverlayService::class.java))
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 1001) ShizukuManager.refresh(this)
-    }
+    // Sem override de onRequestPermissionsResult: o resultado da permissão
+    // do Shizuku já é tratado por ShizukuManager.addRequestPermissionResultListener.
+    // (O override estava gerando erro de compilação no Kotlin 2.0.)
 }
 
 enum class Screen { Home, Devices, HudEditor, Profiles, Settings, Help, Diagnostics }

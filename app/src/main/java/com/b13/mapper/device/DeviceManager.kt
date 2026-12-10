@@ -34,7 +34,8 @@ class DeviceManager(private val context: Context) : InputManager.InputDeviceList
     fun stop() { inputManager.unregisterInputDeviceListener(this) }
 
     fun refresh() {
-        _devices.value = InputDevice.getDeviceIds().mapNotNull { id ->
+        // IntArray NÃO tem mapNotNull no stdlib do Kotlin — converter para List<Int> primeiro.
+        _devices.value = InputDevice.getDeviceIds().toList().mapNotNull { id ->
             InputDevice.getDevice(id)?.let { toInfo(it) }
         }.sortedBy { it.name }
     }
