@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.b13.mapper.data.GameProfile
 import com.b13.mapper.data.HudButton
 import com.b13.mapper.profile.ProfileManager
