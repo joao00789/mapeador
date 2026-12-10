@@ -102,8 +102,11 @@ fun AppNav(
 
     Scaffold(
         topBar = {
-            Column(Modifier.background(Wine).padding(16.dp)) {
-                Text("B13 MAUSE PRO", fontSize = 24.sp, fontWeight = FontWeight.Black, color = Color.White)
+            // fillMaxWidth é obrigatório: sem ele o cabeçalho só cobre a largura
+            // do texto (em paisagem ficava ~60% da tela) e o título ficava
+            // por baixo do relógio da barra de status.
+            Column(Modifier.fillMaxWidth().background(Wine).statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text("B13 MAUSE PRO", fontSize = 20.sp, fontWeight = FontWeight.Black, color = Color.White)
                 Text("Teclado • Mouse • Controle — via Acessibilidade + Shizuku", fontSize = 12.sp, color = Color.White.copy(alpha = 0.85f))
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -176,7 +179,9 @@ fun JogosScreen(
     LaunchedEffect(Unit) { installed = loadInstalledApps(context) }
     fun iconFor(pkg: String) = installed.firstOrNull { it.pkg == pkg }?.icon
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // fillMaxSize é obrigatório: sem ele o Column mede só o conteúdo e os
+    // filhos com weight (carrossel/grid) ficam com altura 0 em paisagem.
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Jogos", fontSize = 22.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
             OutlinedButton(onClick = { onScreen(Screen.Shizuku) }) {
@@ -194,7 +199,7 @@ fun JogosScreen(
                 items(profiles) { p ->
                     val isSel = selected?.id == p.id
                     Card(
-                        modifier = Modifier.width(150.dp).height(210.dp).clickable {
+                        modifier = Modifier.width(130.dp).height(170.dp).clickable {
                             selected = p
                             scope.launch { pm.setActive(p.id) }
                         },
@@ -203,14 +208,15 @@ fun JogosScreen(
                         Column(Modifier.fillMaxSize().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             val icon = iconFor(p.packageName)
                             if (icon != null) {
+                                val bitmap = remember(p.packageName) { drawableToBitmap(icon).asImageBitmap() }
                                 Image(
-                                    bitmap = drawableToBitmap(icon).asImageBitmap(),
+                                    bitmap = bitmap,
                                     contentDescription = p.gameName,
-                                    modifier = Modifier.size(84.dp).clip(CircleShape)
+                                    modifier = Modifier.size(64.dp).clip(CircleShape)
                                 )
                             } else {
-                                Box(Modifier.size(84.dp).background(WineLight, CircleShape), contentAlignment = Alignment.Center) {
-                                    Text(p.gameName.take(1), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                                Box(Modifier.size(64.dp).background(WineLight, CircleShape), contentAlignment = Alignment.Center) {
+                                    Text(p.gameName.take(1), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
@@ -244,30 +250,33 @@ fun AddGameScreen(pm: ProfileManager, scope: kotlinx.coroutines.CoroutineScope, 
     var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(Unit) { apps = loadInstalledApps(context) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Adicionar jogo", fontSize = 20.sp, fontWeight = FontWeight.Black)
         Text("Clique no jogo que deseja adicionar e depois clique em Aplicar para confirmar.", fontSize = 13.sp)
         Text("${apps.size} apps encontrados", fontSize = 12.sp, fontWeight = FontWeight.Bold)
         if (apps.isEmpty()) Text("Carregando apps instalados…")
-        LazyVerticalGrid(columns = GridCells.Fixed(4), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-            items(apps) { app ->
+        // 6 colunas em paisagem + bitmap em cache por item (converter 69 ícones
+        // a cada recomposição travava a tela e deixava a grade vazia).
+        LazyVerticalGrid(columns = GridCells.Fixed(6), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
+            items(apps, key = { it.pkg }) { app ->
                 val sel = app.pkg in selected
+                val bitmap = remember(app.pkg) { drawableToBitmap(app.icon).asImageBitmap() }
                 Card(
                     modifier = Modifier.clickable {
                         selected = if (sel) selected - app.pkg else selected + app.pkg
                     },
                     colors = CardDefaults.cardColors(containerColor = if (sel) Wine else Color(0xFFE8DDE0))
                 ) {
-                    Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Image(bitmap = drawableToBitmap(app.icon).asImageBitmap(), contentDescription = app.name, modifier = Modifier.size(52.dp).clip(CircleShape))
+                    Column(Modifier.padding(8.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Image(bitmap = bitmap, contentDescription = app.name, modifier = Modifier.size(48.dp).clip(CircleShape))
                         Text(app.name, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 2, color = if (sel) Color.White else Color.Black)
                         if (sel) Icon(Icons.Default.Check, null, tint = Color.White)
                     }
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { onScreen(Screen.Jogos) }, modifier = Modifier.weight(1f)) { Text("Voltar") }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { onScreen(Screen.Jogos) }, modifier = Modifier.weight(1f).height(52.dp)) { Text("Voltar") }
             Button(
                 onClick = {
                     scope.launch {
@@ -275,7 +284,7 @@ fun AddGameScreen(pm: ProfileManager, scope: kotlinx.coroutines.CoroutineScope, 
                         onScreen(Screen.Jogos)
                     }
                 },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).height(52.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Wine)
             ) { Text("Aplicar") }
         }
@@ -303,7 +312,7 @@ fun ContaScreen(onScreen: (Screen) -> Unit) {
         xp >= 200 -> 600
         else -> 200
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Conta", fontSize = 22.sp, fontWeight = FontWeight.Black)
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Wine)) {
             Column(Modifier.padding(16.dp)) {
@@ -341,7 +350,7 @@ fun ConfiguracoesScreen(onScreen: (Screen) -> Unit, onAcc: () -> Unit, onOverlay
     val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
     val totalMb = mi.totalMem / 1024 / 1024
     val availMb = mi.availMem / 1024 / 1024
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Configurações", fontSize = 22.sp, fontWeight = FontWeight.Black)
         @Composable
         fun row(label: String, value: String = "", onClick: () -> Unit = {}) {
@@ -378,7 +387,7 @@ fun ShizukuScreen(onConnectShizuku: () -> Unit, onRefreshShizuku: () -> Unit, on
     val status by ShizukuManager.status.collectAsState()
     val running = status == ShizukuManager.Status.CONNECTED || status == ShizukuManager.Status.NO_PERMISSION
     val permitted = status == ShizukuManager.Status.CONNECTED
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Shizuku", fontSize = 22.sp, fontWeight = FontWeight.Black)
         Text("Ativação em 3 passos, como no assistente do app de referência.", fontSize = 13.sp)
         @Composable

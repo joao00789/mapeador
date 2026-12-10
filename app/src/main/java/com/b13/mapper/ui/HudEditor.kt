@@ -87,7 +87,7 @@ fun HudEditorScreen(pm: ProfileManager, profiles: List<GameProfile>, activeId: S
         )
     }
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("Editar keymap — ${profile.gameName}", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 18.sp) }
         item {
             // Barra do editor, como no vídeo: Sair / Adicionar componente / Salvar / Compartilhar / Importar
