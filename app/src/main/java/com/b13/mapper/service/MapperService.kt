@@ -98,7 +98,7 @@ class MapperService : Service() {
 
         try {
             overlay = CursorOverlay(this).also { it.show() }
-            menu = FloatingMenu(this).also { it.show() }
+            menu = FloatingMenu(this) { overlay?.hide(); overlay?.show() }.also { it.show() }
         } catch (t: Throwable) {
             return fail("Não foi possível criar o cursor na tela: ${t.message}")
         }

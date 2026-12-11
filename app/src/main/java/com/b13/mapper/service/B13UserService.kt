@@ -76,6 +76,9 @@ class B13UserService : IB13Service.Stub() {
         return "toques injetados=$injected falhas=$failures$err · $native"
     }
 
+    override fun captureKey(op: Int): String =
+        if (MapperNative.loaded) MapperNative.nativeCapture(op) else ""
+
     override fun isRunning(): Boolean = running
 
     override fun getUid(): Int = Process.myUid()

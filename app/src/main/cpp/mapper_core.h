@@ -84,6 +84,7 @@ public:
     bool needsFastTick();
     State state();
     int keysDown();
+    std::string capture(int op);
 
 private:
     // Todas as funções abaixo assumem m_ travado.
@@ -109,6 +110,8 @@ private:
     float cx_ = 960.f, cy_ = 540.f;
     bool aim_ = false;
     bool paused_ = false;
+    bool capturing_ = false;
+    int captured_ = 0;
     bool pauseDown_ = false;
 
     std::set<int> keys_;

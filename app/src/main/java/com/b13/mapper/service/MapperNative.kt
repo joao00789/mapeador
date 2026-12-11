@@ -33,4 +33,5 @@ object MapperNative {
     external fun nativePoll(out: FloatArray, maxActions: Int, timeoutMs: Int): Int
     external fun nativeState(out: FloatArray)
     external fun nativeDiagnostics(): String
+    external fun nativeCapture(op: Int): String
 }

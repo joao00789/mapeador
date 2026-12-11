@@ -103,4 +103,9 @@ Java_com_b13_mapper_service_MapperNative_nativeDiagnostics(JNIEnv* env, jobject)
     return toJava(env, gReader.diagnostics());
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_b13_mapper_service_MapperNative_nativeCapture(JNIEnv* env, jobject, jint op) {
+    return toJava(env, gCore.capture(op));
+}
+
 }  // extern "C"

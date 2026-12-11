@@ -4,15 +4,17 @@ import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.view.*
 import android.widget.*
 import com.b13.mapper.profile.ProfileStore
 import com.b13.mapper.profile.ScreenSize
-import kotlin.math.abs
 
 /** Menu flutuante: adiciona, arrasta e remove teclas e ajusta a visão FPS. */
-class FloatingMenu(private val ctx: Context) {
-    private class Tap(val key: String, var x: Float, var y: Float, var view: View? = null)
+class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
+    // key "WASD" = joystick, "MIRA" = ponto da visão FPS; extra guarda o resto da linha.
+    private class Tap(var key: String, var x: Float, var y: Float, var size: Int = 110,
+                      val extra: List<String> = emptyList(), var view: Button? = null)
 
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val size = ScreenSize.landscape(ctx)
@@ -20,21 +22,24 @@ class FloatingMenu(private val ctx: Context) {
     private var toggle = "F1"
     private val fps = floatArrayOf(1f, 1f, 0f) // sensi X, sensi Y, aceleração
     private var bubble: View? = null
-    private var panel: View? = null
+    private var root: FrameLayout? = null
+    private val actions = mutableListOf<View>() // botões X e engrenagem
+    private var config: View? = null
 
-    private val keys = (listOf("MOUSE_LEFT", "MOUSE_RIGHT", "MOUSE_MIDDLE", "MOUSE_SIDE", "MOUSE_EXTRA",
-        "SPACE", "LSHIFT", "LCTRL", "TAB") + ('A'..'Z').map { "$it" } + (0..9).map { "$it" } +
-        (1..11).map { "F$it" }).toTypedArray()
+    private var waiting: Runnable? = null
+    private var prompt: View? = null
 
     fun show() {
         if (bubble != null) return
-        val b = button("B13") { if (panel == null) open() else close() }
+        val b = button("B13") { if (root == null) open() }
         wm.addView(b, params(20, 120))
         bubble = b
     }
 
     fun hide() {
-        close()
+        stopCapture()
+        root?.let { wm.removeView(it) }
+        root = null
         bubble?.let { wm.removeView(it) }
         bubble = null
     }
@@ -59,114 +64,267 @@ class FloatingMenu(private val ctx: Context) {
         setOnClickListener { click() }
     }
 
-    private fun choose(title: String, done: (String) -> Unit) {
-        val d = AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(title).setItems(keys) { _, i -> done(keys[i]) }.create()
-        d.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-        d.show()
+    /** Espera o próximo botão do mouse ou do teclado. Cancelar é pelo toque do dedo. */
+    private fun capture(done: (String) -> Unit) {
+        val layer = root ?: return
+        stopCapture()
+        try { ServiceHub.service?.captureKey(1) ?: return } catch (_: Throwable) { return }
+        val ask = button("Aperte o botão do mouse ou a tecla\n(toque com o dedo aqui para cancelar)") { stopCapture() }
+        layer.addView(ask, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        prompt = ask
+        val poll = object : Runnable {
+            override fun run() {
+                val key = try { ServiceHub.service?.captureKey(0) ?: "" } catch (_: Throwable) { "" }
+                if (key.isEmpty()) {
+                    layer.postDelayed(this, 50)
+                } else {
+                    stopCapture()
+                    done(key)
+                }
+            }
+        }
+        waiting = poll
+        layer.postDelayed(poll, 50)
+    }
+
+    private fun stopCapture() {
+        waiting?.let { root?.removeCallbacks(it) }
+        waiting = null
+        prompt?.let { root?.removeView(it) }
+        prompt = null
+        try { ServiceHub.service?.captureKey(2) } catch (_: Throwable) {}
+    }
+
+    private fun applyProfile(text: String): String = try {
+        ServiceHub.service?.setProfile(text, size.first, size.second) ?: ""
+    } catch (t: Throwable) {
+        t.message ?: "erro"
     }
 
     private fun open() {
         load()
+        // Durante a edição o motor fica sem toques, mira e joystick: o jogo não se mexe.
+        applyProfile(ProfileStore.load(ctx).lines().filterNot { word(it) in listOf("TAP", "LOOK", "STICK") }.joinToString("\n"))
+        // Camada de tela cheia que segura todos os toques enquanto o menu está aberto.
+        val layer = FrameLayout(ctx).apply {
+            setBackgroundColor(Color.argb(60, 0, 0, 0))
+            isClickable = true
+        }
+        root = layer
+        actions.clear()
+        config = null
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 16, 24, 16)
-            setBackgroundColor(Color.argb(235, 33, 37, 69))
         }
         box.addView(button("Adicionar tecla") {
-            choose("Qual tecla?") { k -> Tap(k, 0.5f, 0.5f).also { taps.add(it); marker(it) } }
+            clearActions()
+            closeConfig()
+            capture { k -> Tap(k, 0.5f, 0.5f).also { taps.add(it); marker(it); select(it) } }
+        })
+        box.addView(button("Adicionar joystick WASD") {
+            if (taps.none { it.key == "WASD" }) {
+                Tap("WASD", 0.18f, 0.7f, (0.3f * size.second).toInt(), listOf("W", "S", "A", "D"))
+                    .also { taps.add(it); marker(it); select(it) }
+            }
         })
         lateinit var fpsKey: Button
         fpsKey = button("Tecla FPS: $toggle") {
-            choose("Tecla que liga a visão FPS") { toggle = it; fpsKey.text = "Tecla FPS: $it" }
+            capture { toggle = it; fpsKey.text = "Tecla FPS: $it" }
         }
         box.addView(fpsKey)
         slider(box, "Sensi X", 0, 5f)
         slider(box, "Sensi Y", 1, 5f)
         slider(box, "Aceleração", 2, 3f)
-        box.addView(button("Salvar e fechar") { save(); close() })
-        val scroll = ScrollView(ctx).apply { addView(box) }
-        taps.forEach { marker(it) }
-        val p = params(20, 20).apply { width = size.first / 3; height = size.second * 3 / 4 }
-        wm.addView(scroll, p)
-        panel = scroll
-    }
-
-    private fun slider(box: LinearLayout, name: String, i: Int, max: Float) {
-        val label = TextView(ctx).apply { setTextColor(Color.WHITE) }
-        fun refresh() { label.text = "$name: %.2f".format(fps[i]) }
-        refresh()
-        box.addView(label)
-        box.addView(SeekBar(ctx).apply {
-            this.max = 100
-            progress = (fps[i] / max * 100).toInt()
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, v: Int, user: Boolean) {
-                    if (!user) return
-                    fps[i] = (v * max / 100).coerceAtLeast(if (i == 2) 0f else 0.1f)
-                    refresh()
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
+        val panel = ScrollView(ctx).apply {
+            setBackgroundColor(Color.argb(235, 33, 37, 69))
+            addView(box)
+        }
+        val side = FrameLayout.LayoutParams(size.first / 4, -1, Gravity.START)
+        box.addView(button("Mudar painel de lado") {
+            side.gravity = if (side.gravity == Gravity.START) Gravity.END else Gravity.START
+            panel.layoutParams = side
         })
+        box.addView(button("Salvar e fechar") { save() })
+        box.addView(button("Sair sem salvar") { close() })
+        taps.forEach { marker(it) }
+        layer.addView(panel, side)
+        wm.addView(layer, params(0, 0).apply { width = size.first; height = size.second })
+        onOpened() // recoloca a seta do mouse por cima do menu
     }
 
-    /** Círculo arrastável; toque sem arrastar remove. */
+    private fun word(line: String) = line.trim().split(Regex("\\s+"))[0].uppercase()
+
+    private fun clearActions() {
+        actions.forEach { root?.removeView(it) }
+        actions.clear()
+    }
+
+    private fun closeConfig() {
+        config?.let { root?.removeView(it) }
+        config = null
+    }
+
+    /** Mostra os botõezinhos de excluir e configurar ao lado da tecla. */
+    private fun select(t: Tap) {
+        val layer = root ?: return
+        clearActions()
+        closeConfig()
+        val d = 72
+        val cx = (t.x * size.first).toInt()
+        val cy = (t.y * size.second).toInt()
+        val half = if (t.key == "MIRA") 55 else t.size / 2
+        val top = (cy - half - d).coerceIn(0, size.second - d)
+        fun mini(icon: String, color: Int, x: Int, click: () -> Unit) {
+            val b = Button(ctx).apply {
+                text = icon
+                textSize = 14f
+                setPadding(0, 0, 0, 0)
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+                setOnClickListener { click() }
+            }
+            layer.addView(b, FrameLayout.LayoutParams(d, d).apply {
+                leftMargin = x.coerceIn(0, size.first - d)
+                topMargin = top
+            })
+            actions.add(b)
+        }
+        // O ponto da mira não pode ser excluído.
+        if (t.key != "MIRA") mini("✕", Color.rgb(214, 69, 69), cx - d - 8) {
+            taps.remove(t)
+            layer.removeView(t.view)
+            clearActions()
+        }
+        mini("⚙", Color.rgb(90, 96, 160), cx + 8) { openConfig(t) }
+    }
+
+    private fun openConfig(t: Tap) {
+        val layer = root ?: return
+        clearActions()
+        closeConfig()
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 24, 32, 24)
+            isClickable = true
+            setBackgroundColor(Color.rgb(33, 37, 69))
+        }
+        val title = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 16f }
+        box.addView(title)
+        if (t.key == "MIRA") {
+            title.text = "Visão FPS"
+            slider(box, "Sensi X", 0, 5f)
+            slider(box, "Sensi Y", 1, 5f)
+            slider(box, "Aceleração", 2, 3f)
+        } else {
+            title.text = "${t.key} · tamanho ${t.size}"
+            if (t.key != "WASD") box.addView(button("Trocar tecla") {
+                closeConfig()
+                capture { k ->
+                    t.key = k
+                    t.view?.text = k.removePrefix("MOUSE_")
+                    openConfig(t)
+                }
+            })
+            box.addView(SeekBar(ctx).apply {
+                max = 300
+                progress = t.size - 60
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, v: Int, user: Boolean) {
+                        if (!user) return
+                        t.size = v + 60
+                        title.text = "${t.key} · tamanho ${t.size}"
+                        place(t)
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+            })
+        }
+        box.addView(button("OK") { closeConfig() })
+        val scroll = ScrollView(ctx).apply { addView(box) }
+        layer.addView(scroll, FrameLayout.LayoutParams(size.first * 2 / 5, -2, Gravity.CENTER))
+        config = scroll
+    }
+
+    /** Círculo arrastável; tocar nele abre o tamanho e a opção de remover. */
     private fun marker(t: Tap) {
-        val half = 55
-        val v = button(t.key.removePrefix("MOUSE_")) {}
-        v.textSize = 10f
-        val p = params((t.x * size.first).toInt() - half, (t.y * size.second).toInt() - half)
-        p.width = half * 2
-        p.height = half * 2
-        var moved = false
-        var sx = 0f
-        var sy = 0f
+        val v = Button(ctx).apply {
+            text = t.key.removePrefix("MOUSE_")
+            textSize = 10f
+            isAllCaps = false
+            setPadding(0, 0, 0, 0)
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(150, 33, 37, 69))
+                setStroke(4, Color.rgb(255, 200, 61))
+            }
+        }
         v.setOnTouchListener { _, e ->
-            if (e.action == MotionEvent.ACTION_DOWN) { moved = false; sx = e.rawX; sy = e.rawY }
-            if (e.action == MotionEvent.ACTION_MOVE && (moved || abs(e.rawX - sx) + abs(e.rawY - sy) > 16)) {
-                moved = true
-                p.x = e.rawX.toInt() - half
-                p.y = e.rawY.toInt() - half
+            if (e.action == MotionEvent.ACTION_DOWN) { clearActions(); closeConfig() }
+            if (e.action == MotionEvent.ACTION_UP) select(t)
+            if (e.action == MotionEvent.ACTION_MOVE) {
                 t.x = (e.rawX / size.first).coerceIn(0f, 1f)
                 t.y = (e.rawY / size.second).coerceIn(0f, 1f)
-                wm.updateViewLayout(v, p)
+                place(t)
             }
-            if (e.action == MotionEvent.ACTION_UP && !moved) { taps.remove(t); wm.removeView(v) }
             true
         }
-        wm.addView(v, p)
         t.view = v
+        root?.addView(v, 0) // abaixo do painel
+        place(t)
+    }
+
+    private fun place(t: Tap) {
+        val v = t.view ?: return
+        v.layoutParams = FrameLayout.LayoutParams(t.size, t.size).apply {
+            leftMargin = (t.x * size.first).toInt() - t.size / 2
+            topMargin = (t.y * size.second).toInt() - t.size / 2
+        }
     }
 
     private fun close() {
-        taps.forEach { t -> t.view?.let { if (it.isAttachedToWindow) wm.removeView(it) }; t.view = null }
-        panel?.let { wm.removeView(it) }
-        panel = null
+        stopCapture()
+        root?.let { wm.removeView(it) }
+        root = null
+        applyProfile(ProfileStore.load(ctx)) // devolve o perfil salvo ao motor
     }
 
     private fun load() {
         taps.clear()
         ProfileStore.load(ctx).lines().forEach { line ->
             val t = line.substringBefore('#').trim().split(Regex("\\s+"))
+            fun n(i: Int) = t[i].toFloatOrNull() ?: 0.5f
+            val px = line.substringAfter("#size=", "").trim().toIntOrNull() ?: 110
             when (t[0].uppercase()) {
-                "TAP" -> if (t.size == 4) taps.add(Tap(t[1], t[2].toFloatOrNull() ?: 0.5f, t[3].toFloatOrNull() ?: 0.5f))
+                "TAP" -> if (t.size == 4) taps.add(Tap(t[1], n(2), n(3), px))
+                "STICK" -> if (t.size == 8)
+                    taps.add(Tap("WASD", n(5), n(6), (n(7) * 2 * size.second).toInt(), t.subList(1, 5)))
+                "LOOK" -> if (t.size == 5) taps.add(Tap("MIRA", n(1), n(2), extra = t.subList(3, 5)))
                 "TOGGLE" -> if (t.size == 2) toggle = t[1]
                 "FPS" -> if (t.size == 4) for (i in 0..2) fps[i] = t[i + 1].toFloatOrNull() ?: fps[i]
             }
         }
+        if (taps.none { it.key == "MIRA" }) taps.add(Tap("MIRA", 0.68f, 0.45f, extra = listOf("0.20", "1.0")))
     }
 
     private fun save() {
         val kept = ProfileStore.load(ctx).lines().filterNot {
-            it.trim().split(Regex("\\s+"))[0].uppercase() in listOf("TAP", "TOGGLE", "FPS")
+            word(it) in listOf("TAP", "STICK", "LOOK", "TOGGLE", "FPS")
         }
-        val text = (kept + "TOGGLE $toggle" + "FPS ${fps[0]} ${fps[1]} ${fps[2]}" +
-            taps.map { "TAP ${it.key} ${it.x} ${it.y}" }).joinToString("\n")
+        val lines = taps.map {
+            when (it.key) {
+                "WASD" -> "STICK ${it.extra.joinToString(" ")} ${it.x} ${it.y} ${(it.size / 2f / size.second).coerceIn(0.01f, 1f)}"
+                "MIRA" -> "LOOK ${it.x} ${it.y} ${it.extra.joinToString(" ")}"
+                else -> "TAP ${it.key} ${it.x} ${it.y} #size=${it.size}"
+            }
+        }
+        val text = (kept + "TOGGLE $toggle" + "FPS ${fps[0]} ${fps[1]} ${fps[2]}" + lines).joinToString("\n")
         // Só grava se o motor aceitar o perfil (ex.: máximo de 24 teclas).
-        val err = try { ServiceHub.service?.setProfile(text, size.first, size.second) ?: "" } catch (t: Throwable) { t.message ?: "erro" }
+        val err = applyProfile(text)
         if (err.isEmpty()) ProfileStore.save(ctx, text)
         Toast.makeText(ctx, err.ifEmpty { "Salvo" }, Toast.LENGTH_SHORT).show()
+        if (err.isEmpty()) close()
     }
 }

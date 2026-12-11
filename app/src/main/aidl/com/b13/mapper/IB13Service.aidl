@@ -15,4 +15,5 @@ interface IB13Service {
     String diagnostics() = 6;
     boolean isRunning() = 7;
     int getUid() = 8;
+    String captureKey(int op) = 9;
 }

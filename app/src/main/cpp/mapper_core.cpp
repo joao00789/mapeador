@@ -376,6 +376,11 @@ void MapperCore::keyInternal(int code, bool down, int64_t) {
         }
         return;
     }
+    if (capturing_ && down) {  // a próxima tecla vai para o editor, não para o jogo
+        captured_ = code;
+        capturing_ = false;
+        return;
+    }
     if (paused_) return;
 
     if (down) {
@@ -534,6 +539,23 @@ void MapperCore::tick(int64_t now) {
 bool MapperCore::needsFastTick() {
     std::lock_guard<std::mutex> lock(m_);
     return padRX_ != 0.0f || padRY_ != 0.0f || padLooking_ || pendX_ != 0.0f || pendY_ != 0.0f;
+}
+
+// op: 0 = consulta, 1 = começa a esperar, 2 = cancela
+std::string MapperCore::capture(int op) {
+    std::lock_guard<std::mutex> lock(m_);
+    if (op != 0) {
+        capturing_ = op == 1;
+        captured_ = 0;
+        return "";
+    }
+    if (captured_ == 0) return "";
+    const int code = captured_;
+    captured_ = 0;
+    for (const auto& k : kKeys) {
+        if (k.code == code) return k.name;
+    }
+    return std::to_string(code);
 }
 
 MapperCore::State MapperCore::state() {
