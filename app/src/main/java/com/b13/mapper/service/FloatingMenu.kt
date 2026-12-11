@@ -17,7 +17,8 @@ import com.b13.mapper.profile.ScreenSize
 class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
     // key "WASD" = joystick, "MIRA" = ponto da visão FPS; extra guarda o resto da linha.
     private class Tap(var key: String, var x: Float, var y: Float, var size: Int = 110,
-                      val extra: List<String> = emptyList(), var view: View? = null)
+                      val extra: List<String> = emptyList(), var view: View? = null,
+                      var delayMs: Int = 0)
 
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val size = ScreenSize.landscape(ctx)
@@ -199,7 +200,11 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
         item("WASD", "Joystick") {
             if (taps.none { it.key == "WASD" }) put(Tap("WASD", 0.2f, 0.65f, (0.4f * size.second).toInt(), listOf("W", "S", "A", "D")))
         }
-        item("MIRA", "Visão FPS") { taps.firstOrNull { it.key == "MIRA" }?.let { select(it) } }
+        item("MIRA", "Visão FPS") {
+            val mira = taps.firstOrNull { it.key == "MIRA" }
+            if (mira != null) select(mira)
+            else put(Tap("MIRA", 0.68f, 0.45f, extra = listOf("0.20", "1.0")))
+        }
         box.addView(row)
         box.addView(button("Fechar") { closeConfig() })
         layer.addView(box, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
@@ -289,8 +294,7 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
             })
             actions.add(b)
         }
-        // O ponto da mira não pode ser excluído.
-        if (t.key != "MIRA") mini("✕", Color.rgb(214, 69, 69), cx - d - 8) {
+        mini("✕", Color.rgb(214, 69, 69), cx - d - 8) {
             taps.remove(t)
             layer.removeView(t.view)
             clearActions()
@@ -319,6 +323,12 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
             slider(box, "Sensi X", 0, 3f)
             slider(box, "Sensi Y", 1, 3f)
             slider(box, "Aceleração", 2, 3f)
+            box.addView(button("Remover visão FPS do keymap") {
+                taps.remove(t)
+                root?.removeView(t.view)
+                closeConfig()
+                clearActions()
+            })
         } else {
             title.text = "${t.key} · tamanho ${t.size}"
             if (t.key != "WASD") box.addView(button("Trocar tecla") {
@@ -329,6 +339,26 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
                     openConfig(t)
                 }
             })
+            if (t.key != "WASD") {
+                val delayLabel = TextView(ctx).apply {
+                    setTextColor(Color.WHITE)
+                    text = "Delay da tecla: ${t.delayMs} ms"
+                }
+                box.addView(delayLabel)
+                box.addView(SeekBar(ctx).apply {
+                    max = 100 // 0 a 500 ms, de 5 em 5
+                    progress = t.delayMs / 5
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(s: SeekBar?, v: Int, user: Boolean) {
+                            if (!user) return
+                            t.delayMs = v * 5
+                            delayLabel.text = "Delay da tecla: ${t.delayMs} ms"
+                        }
+                        override fun onStartTrackingTouch(s: SeekBar?) {}
+                        override fun onStopTrackingTouch(s: SeekBar?) {}
+                    })
+                })
+            }
             if (t.key != "WASD") box.addView(SeekBar(ctx).apply {
                 max = 300
                 progress = t.size - 60
@@ -399,7 +429,8 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
             fun n(i: Int) = t[i].toFloatOrNull() ?: 0.5f
             val px = line.substringAfter("#size=", "").trim().toIntOrNull() ?: 110
             when (t[0].uppercase()) {
-                "TAP" -> if (t.size == 4) taps.add(Tap(t[1], n(2), n(3), px))
+                "TAP" -> if (t.size == 4 || t.size == 5)
+                    taps.add(Tap(t[1], n(2), n(3), px, delayMs = if (t.size == 5) (n(4).toInt()) else 0))
                 "STICK" -> if (t.size == 8)
                     taps.add(Tap("WASD", n(5), n(6), (n(7) * 2 * size.second).toInt(), t.subList(1, 5)))
                 "LOOK" -> if (t.size == 5) taps.add(Tap("MIRA", n(1), n(2), extra = t.subList(3, 5)))
@@ -407,7 +438,6 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
                 "FPS" -> if (t.size == 4) for (i in 0..2) fps[i] = t[i + 1].toFloatOrNull() ?: fps[i]
             }
         }
-        if (taps.none { it.key == "MIRA" }) taps.add(Tap("MIRA", 0.68f, 0.45f, extra = listOf("0.20", "1.0")))
     }
 
     private fun save() {
@@ -418,7 +448,7 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
             when (it.key) {
                 "WASD" -> "STICK ${it.extra.joinToString(" ")} ${it.x} ${it.y} ${(it.size / 2f / size.second).coerceIn(0.01f, 1f)}"
                 "MIRA" -> "LOOK ${it.x} ${it.y} ${it.extra[0]} 1.0"
-                else -> "TAP ${it.key} ${it.x} ${it.y} #size=${it.size}"
+                else -> "TAP ${it.key} ${it.x} ${it.y} ${it.delayMs} #size=${it.size}"
             }
         }
         val text = (kept + "TOGGLE $toggle" + "FPS ${fps[0]} ${fps[1]} ${fps[2]}" + lines).joinToString("\n")

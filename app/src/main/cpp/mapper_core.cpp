@@ -168,6 +168,14 @@ bool parseProfile(const std::string& text, Profile& p, std::string& err) {
                 return fail("números inválidos em CURSOR");
             if (p.cursorSens <= 0.0f || p.cursorSens > 20.0f) return fail("sensibilidade deve estar entre 0 e 20");
             if (p.cursorAccel < 0.0f || p.cursorAccel > 10.0f) return fail("aceleração deve estar entre 0 e 10");
+        } else if (cmd == "MOUSE") {
+            if (t.size() != 3) return fail("MOUSE precisa de: hz suavizacao");
+            float hz = 0;
+            if (!parseFloat(t[1], hz) || !parseFloat(t[2], p.smoothing))
+                return fail("números inválidos em MOUSE");
+            if (hz < 30.0f || hz > 500.0f) return fail("hz deve estar entre 30 e 500");
+            if (p.smoothing < 0.0f || p.smoothing > 0.95f) return fail("suavizacao deve estar entre 0 e 0.95");
+            p.mouseHz = static_cast<int>(hz);
         } else if (cmd == "TOGGLE" || cmd == "PAUSE") {
             if (t.size() != 2) return fail(cmd + " precisa de uma tecla");
             int code = 0;
@@ -180,11 +188,17 @@ bool parseProfile(const std::string& text, Profile& p, std::string& err) {
             if (p.padDead < 0.0f || p.padDead > 0.9f) return fail("zona morta deve estar entre 0 e 0.9");
             if (p.padLookSpeed <= 0.0f || p.padLookSpeed > 10000.0f) return fail("velocidade inválida");
         } else if (cmd == "TAP") {
-            if (t.size() != 4) return fail("TAP precisa de: tecla x y");
+            if (t.size() != 4 && t.size() != 5) return fail("TAP precisa de: tecla x y [delay_ms]");
             TapBinding b{};
             if (!lookupKey(t[1], b.code)) return fail("tecla desconhecida '" + t[1] + "'");
             if (!parseFloat(t[2], b.x) || !parseFloat(t[3], b.y)) return fail("números inválidos em TAP");
             if (!unit(b.x) || !unit(b.y)) return fail("x e y devem estar entre 0 e 1");
+            if (t.size() == 5) {
+                float d = 0;
+                if (!parseFloat(t[4], d) || d < 0.0f || d > 1000.0f)
+                    return fail("delay_ms deve estar entre 0 e 1000");
+                b.delayMs = static_cast<int>(d);
+            }
             if (p.taps.size() >= kMaxTaps) return fail("máximo de 24 comandos TAP");
             p.taps.push_back(b);
         } else {
@@ -226,6 +240,23 @@ void MapperCore::touchUp(int id) {
     pos_.erase(it);
 }
 
+int64_t MapperCore::frameMs() const {
+    const int64_t ms = 1000 / std::max(prof_.mouseHz, 1);
+    return std::clamp<int64_t>(ms, 2, 34);
+}
+
+void MapperCore::firePending(int64_t now) {
+    for (auto it = pending_.begin(); it != pending_.end();) {
+        if (it->dueMs <= now) {
+            if (it->down) touchDown(it->id, it->x, it->y);
+            else touchUp(it->id);
+            it = pending_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void MapperCore::releaseAll() {
     std::vector<int> ids;
     for (const auto& kv : pos_) ids.push_back(kv.first);
@@ -241,6 +272,8 @@ void MapperCore::zeroInputs() {
     hatX_ = hatY_ = 0;
     relX_ = relY_ = 0;
     pendX_ = pendY_ = 0;
+    smoothX_ = smoothY_ = 0;
+    pending_.clear();
     padLooking_ = false;
 }
 
@@ -278,6 +311,8 @@ void MapperCore::togglePause() {
 }
 
 void MapperCore::toggleAim() {
+    if (!prof_.hasLook) return;  // sem visão FPS no keymap, fica no cursor
+    pending_.clear();
     touchUp(kPtrCursor);
     touchUp(kPtrLook);
     for (size_t i = 0; i < prof_.taps.size(); ++i) {
@@ -325,7 +360,7 @@ void MapperCore::updateStick() {
 void MapperCore::applyLook(float dx, float dy, int64_t now) {
     if (!prof_.hasLook) return;
     // Espera entre soltar/tocar/arrastar, para o jogo enxergar cada etapa em um quadro separado.
-    constexpr int64_t kFrameMs = 17;
+    const int64_t kFrameMs = frameMs();
     const float cx0 = prof_.lcx * w_;
     const float cy0 = prof_.lcy * h_;
     const float R = prof_.lr * h_;
@@ -364,7 +399,8 @@ void MapperCore::applyLook(float dx, float dy, int64_t now) {
     }
 }
 
-void MapperCore::keyInternal(int code, bool down, int64_t) {
+void MapperCore::keyInternal(int code, bool down, int64_t now) {
+    if (now == 0) now = lastTickMs_;
     if (code == prof_.pauseKey) {
         if (down) {
             if (!pauseDown_) {
@@ -416,8 +452,20 @@ void MapperCore::keyInternal(int code, bool down, int64_t) {
         const TapBinding& b = prof_.taps[i];
         if (b.code != code) continue;
         const int id = kPtrTap0 + static_cast<int>(i);
-        if (down) touchDown(id, b.x * w_, b.y * h_);
-        else touchUp(id);
+        if (down) {
+            if (b.delayMs > 0) pending_.push_back({id, b.x * w_, b.y * h_, now + b.delayMs, true});
+            else touchDown(id, b.x * w_, b.y * h_);
+        } else {
+            // Soltou antes do delay acabar: o toque ainda acontece, rapidinho.
+            bool queued = false;
+            for (const auto& p : pending_) {
+                if (p.id == id && p.down) {
+                    pending_.push_back({id, p.x, p.y, p.dueMs + 30, false});
+                    queued = true;
+                }
+            }
+            if (!queued) touchUp(id);
+        }
     }
 }
 
@@ -500,16 +548,35 @@ void MapperCore::onSyn(int64_t now) {
         relX_ = relY_ = 0;
         return;
     }
+    // Aceleração pela velocidade real (contagens/segundo): o mesmo ajuste vale
+    // para mouse de 125 Hz ou de 1000 Hz, sem depender do tamanho de cada evento.
+    const int64_t dtMs = lastSynMs_ == 0 ? 8 : std::clamp<int64_t>(now - lastSynMs_, 1, 100);
+    lastSynMs_ = now;
+    const float mag = std::sqrt(relX_ * relX_ + relY_ * relY_);
+    const float speed = mag * 1000.0f / static_cast<float>(dtMs);  // contagens/s
+    const float curve = std::min(speed / 4000.0f, 1.0f);
+
+    // Suavização opcional: parte do movimento fica para os próximos quadros
+    // (o tick esvazia o resíduo), tirando o tremido sem perder distância.
+    float dx = relX_, dy = relY_;
+    if (prof_.smoothing > 0.0f) {
+        smoothX_ += dx;
+        smoothY_ += dy;
+        const float k = 1.0f - prof_.smoothing;
+        dx = smoothX_ * k;
+        dy = smoothY_ * k;
+        smoothX_ -= dx;
+        smoothY_ -= dy;
+    }
+
     if (aim_) {
-        const float speed = std::sqrt(relX_ * relX_ + relY_ * relY_);
-        const float boost = prof_.lsens * (1.0f + prof_.fpsAccel * std::min(speed, 50.0f) / 50.0f);
-        applyLook(relX_ * boost * prof_.fpsX, relY_ * boost * prof_.fpsY, now);
+        const float boost = prof_.lsens * (1.0f + prof_.fpsAccel * curve);
+        applyLook(dx * boost * prof_.fpsX, dy * boost * prof_.fpsY, now);
         lastLookMs_ = now;
     } else {
-        const float mag = std::sqrt(relX_ * relX_ + relY_ * relY_);
-        const float f = prof_.cursorSens * (1.0f + prof_.cursorAccel * std::min(mag, 50.0f) / 50.0f);
-        cx_ = std::clamp(cx_ + relX_ * f, 0.0f, w_ - 1.0f);
-        cy_ = std::clamp(cy_ + relY_ * f, 0.0f, h_ - 1.0f);
+        const float f = prof_.cursorSens * (1.0f + prof_.cursorAccel * curve);
+        cx_ = std::clamp(cx_ + dx * f, 0.0f, w_ - 1.0f);
+        cy_ = std::clamp(cy_ + dy * f, 0.0f, h_ - 1.0f);
         touchMove(kPtrCursor, cx_, cy_);
     }
     relX_ = relY_ = 0;
@@ -518,13 +585,31 @@ void MapperCore::onSyn(int64_t now) {
 void MapperCore::tick(int64_t now) {
     std::lock_guard<std::mutex> lock(m_);
     int64_t dt = lastTickMs_ == 0 ? 0 : now - lastTickMs_;
-    // Mouse parado e dedo virtual muito longe do ponto da mira: solta para o
-    // próximo movimento recomeçar do centro, sem a distância ficar acumulando.
-    if (aim_ && !padLooking_ && isActive(kPtrLook) && now - lastLookMs_ > 120 &&
-        (std::fabs(lookX_ - prof_.lcx * w_) > w_ * 0.5f || std::fabs(lookY_ - prof_.lcy * h_) > h_ * 0.5f)) {
+    firePending(now);
+    // Mouse parado há um tempo e dedo virtual muito longe do ponto da mira:
+    // solta para o próximo movimento recomeçar do centro. Limiar bem maior que
+    // antes, para não interromper a mira no meio do uso.
+    if (aim_ && !padLooking_ && isActive(kPtrLook) && now - lastLookMs_ > 300 &&
+        (std::fabs(lookX_ - prof_.lcx * w_) > w_ * 1.5f || std::fabs(lookY_ - prof_.lcy * h_) > h_ * 1.5f)) {
         touchUp(kPtrLook);
-        waitUntil_ = now + 17;
-        pendX_ = pendY_ = 0;
+        waitUntil_ = now + frameMs();
+    }
+    // Resíduo da suavização: continua aplicando até zerar.
+    if (!paused_ && prof_.smoothing > 0.0f &&
+        (std::fabs(smoothX_) > 0.05f || std::fabs(smoothY_) > 0.05f) && now - lastSynMs_ > frameMs()) {
+        const float k = 1.0f - prof_.smoothing;
+        const float dx = smoothX_ * k;
+        const float dy = smoothY_ * k;
+        smoothX_ -= dx;
+        smoothY_ -= dy;
+        if (aim_) {
+            applyLook(dx * prof_.lsens * prof_.fpsX, dy * prof_.lsens * prof_.fpsY, now);
+            lastLookMs_ = now;
+        } else {
+            cx_ = std::clamp(cx_ + dx * prof_.cursorSens, 0.0f, w_ - 1.0f);
+            cy_ = std::clamp(cy_ + dy * prof_.cursorSens, 0.0f, h_ - 1.0f);
+            touchMove(kPtrCursor, cx_, cy_);
+        }
     }
     lastTickMs_ = now;
     if (dt > 50) dt = 50;
@@ -547,7 +632,8 @@ void MapperCore::tick(int64_t now) {
 
 bool MapperCore::needsFastTick() {
     std::lock_guard<std::mutex> lock(m_);
-    return padRX_ != 0.0f || padRY_ != 0.0f || padLooking_ || pendX_ != 0.0f || pendY_ != 0.0f;
+    return padRX_ != 0.0f || padRY_ != 0.0f || padLooking_ || pendX_ != 0.0f || pendY_ != 0.0f ||
+           !pending_.empty() || std::fabs(smoothX_) > 0.05f || std::fabs(smoothY_) > 0.05f;
 }
 
 // op: 0 = consulta, 1 = começa a esperar, 2 = cancela

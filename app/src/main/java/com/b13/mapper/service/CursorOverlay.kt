@@ -22,6 +22,10 @@ class CursorOverlay(private val context: Context) {
 
     fun show() {
         if (shown) return
+        // Tamanho da seta escolhido na aba Mouse das configurações.
+        val dp = context.getSharedPreferences("dog_mouse", Context.MODE_PRIVATE)
+            .getFloat("cursor_dp", 22f)
+        view.setSize(dp)
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -86,7 +90,17 @@ class CursorOverlay(private val context: Context) {
         private val path = Path()
 
         init {
-            val s = 22f * density
+            buildPath(22f)
+        }
+
+        fun setSize(dp: Float) {
+            buildPath(dp.coerceIn(10f, 64f))
+            postInvalidateOnAnimation()
+        }
+
+        private fun buildPath(dp: Float) {
+            val s = dp * density
+            path.reset()
             // Seta clássica desenhada ponto a ponto, com a ponta em (0,0).
             path.moveTo(0f, 0f)
             path.lineTo(0f, 1.00f * s)

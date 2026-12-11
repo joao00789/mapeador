@@ -293,7 +293,7 @@ void EvdevReader::loop() {
         fds.reserve(devs_.size());
         for (const auto& d : devs_) fds.push_back({d.fd, POLLIN, 0});
 
-        const int timeout = core_.needsFastTick() ? 8 : 100;
+        const int timeout = core_.needsFastTick() ? 4 : 100;
         int r = 0;
         if (fds.empty()) {
             usleep(static_cast<useconds_t>(timeout) * 1000);

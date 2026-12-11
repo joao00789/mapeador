@@ -21,15 +21,19 @@ object ProfileStore {
 # STICK cima baixo esquerda direita  cx cy raio    (analogico de movimento)
 # LOOK  cx cy raio sensibilidade                   (area onde a mira gira)
 # CURSOR sensibilidade aceleracao                  (cursor proprio)
+# MOUSE hz suavizacao                              (taxa do mouse e suavizacao 0 a 0.95)
+# FPS sensi_x sensi_y aceleracao                    (visao FPS)
 # TOGGLE tecla    alterna MIRA <-> CURSOR
 # PAUSE tecla     pausa/retoma e devolve teclado e mouse ao Android
 # PAD zona_morta velocidade_da_mira                (analogicos do controle)
-# TAP tecla x y   mantem um toque naquela posicao enquanto a tecla estiver pressionada
+# TAP tecla x y [delay_ms]   mantem um toque naquela posicao enquanto a tecla estiver pressionada
 #                 (botoes do mouse so funcionam como TAP no modo MIRA)
 
 STICK W S A D 0.14 0.70 0.12
 LOOK 0.68 0.45 0.20 1.0
 CURSOR 1.0 0.0
+MOUSE 120 0.0
+FPS 1.0 1.0 0.0
 TOGGLE F1
 PAUSE F12
 PAD 0.15 900

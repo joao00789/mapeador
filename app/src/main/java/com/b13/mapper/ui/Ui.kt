@@ -36,7 +36,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +55,10 @@ import com.b13.mapper.devices.DeviceScanner
 import com.b13.mapper.devices.PhysicalDevice
 import com.b13.mapper.engine.NativeEngine
 import com.b13.mapper.input.TestState
+import android.content.Context
+import com.b13.mapper.profile.ProfileStore
+import com.b13.mapper.profile.ScreenSize
+import com.b13.mapper.service.ServiceHub
 import com.b13.mapper.shizuku.ShizukuManager
 import com.b13.mapper.shizuku.ShizukuState
 import java.util.Locale
@@ -118,15 +124,17 @@ fun B13App(shizuku: ShizukuManager, scanner: DeviceScanner, test: TestState) {
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (tab != 4) Row {
-                titles.take(4).forEachIndexed { i, t -> TextButton(onClick = { tab = i }) {
-                    Text(t, color = if (tab == i) Nevoa else Color(0xFF9CA3AF))
-                } }
+                listOf(0 to "Mapear", 5 to "Mouse", 1 to "Shizuku", 2 to "Dispositivos", 3 to "Teste")
+                    .forEach { (i, t) -> TextButton(onClick = { tab = i }) {
+                        Text(t, color = if (tab == i) Nevoa else Color(0xFF9CA3AF))
+                    } }
             }
             when (tab) {
                 0 -> MapScreen(shizuku)
                 1 -> ShizukuScreen(shizuku)
                 2 -> DevicesScreen(scanner, shizuku, onTest = { tab = 3 })
                 3 -> TestScreen(test)
+                5 -> MouseScreen()
                 else -> LibraryScreen(connected)
             }
         }
@@ -354,3 +362,129 @@ private fun Stick(name: String, raw: Offset, out: Offset) {
 
 private fun f(v: Float) = String.format(Locale.ROOT, "%+.2f", v)
 private fun pct(v: Float) = "${(v * 100).toInt()}%"
+
+
+// ───────────────────────── Mouse ─────────────────────────
+
+/** Ajustes do mouse: tamanho da seta, Hz, sensibilidades e suavização. */
+@Composable
+private fun MouseScreen() {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("dog_mouse", Context.MODE_PRIVATE) }
+
+    fun profileValues(cmd: String, count: Int, defaults: List<Float>): List<Float> {
+        val line = ProfileStore.load(ctx).lines().firstOrNull {
+            it.trim().uppercase().startsWith("$cmd ")
+        } ?: return defaults
+        val parts = line.substringBefore('#').trim().split(Regex("\\s+")).drop(1)
+        return List(count) { i -> parts.getOrNull(i)?.toFloatOrNull() ?: defaults[i] }
+    }
+
+    var cursorDp by remember { mutableFloatStateOf(prefs.getFloat("cursor_dp", 22f)) }
+    var hz by remember { mutableFloatStateOf(profileValues("MOUSE", 2, listOf(120f, 0f))[0]) }
+    var smoothing by remember { mutableFloatStateOf(profileValues("MOUSE", 2, listOf(120f, 0f))[1]) }
+    val cursor0 = profileValues("CURSOR", 2, listOf(1f, 0f))
+    var cursorSens by remember { mutableFloatStateOf(cursor0[0]) }
+    var cursorAccel by remember { mutableFloatStateOf(cursor0[1]) }
+    val fps0 = profileValues("FPS", 3, listOf(1f, 1f, 0f))
+    var fpsX by remember { mutableFloatStateOf(fps0[0]) }
+    var fpsY by remember { mutableFloatStateOf(fps0[1]) }
+    var fpsAccel by remember { mutableFloatStateOf(fps0[2]) }
+    var msg by remember { mutableStateOf("") }
+
+    fun apply() {
+        prefs.edit().putFloat("cursor_dp", cursorDp).apply()
+        val lines = ProfileStore.load(ctx).lines().filterNot {
+            val w = it.trim().uppercase()
+            w.startsWith("MOUSE ") || w.startsWith("CURSOR ") || w.startsWith("FPS ")
+        }
+        val text = (lines + listOf(
+            "CURSOR $cursorSens $cursorAccel",
+            "MOUSE ${hz.toInt()} $smoothing",
+            "FPS $fpsX $fpsY $fpsAccel"
+        )).joinToString("\n")
+        ProfileStore.save(ctx, text)
+        val svc = ServiceHub.service
+        msg = if (svc != null && svc.isRunning) {
+            val (w, h) = ScreenSize.landscape(ctx)
+            val err = try { svc.setProfile(text, w, h) } catch (t: Throwable) { t.message ?: "erro" }
+            if (err.isEmpty()) "Aplicado no motor agora." else "Salvo. Erro ao aplicar: $err"
+        } else {
+            "Salvo. Vale na próxima vez que iniciar o jogo."
+        }
+    }
+
+    @Composable
+    fun adjust(label: String, value: Float, range: ClosedFloatingPointRange<Float>,
+               format: (Float) -> String, set: (Float) -> Unit) {
+        Text("$label: ${format(value)}")
+        Slider(value = value, onValueChange = set, valueRange = range,
+            onValueChangeFinished = { apply() })
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Seta e taxa do mouse", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    adjust("Tamanho da seta", cursorDp, 12f..48f, { "${it.toInt()} dp" }) { cursorDp = it }
+                    Text("Hz do mouse (atualização da mira e do cursor): ${hz.toInt()} Hz")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(60, 90, 120, 180, 240, 360).forEach { v ->
+                            if (hz.toInt() == v) Button(onClick = { hz = v.toFloat(); apply() }) { Text("$v") }
+                            else OutlinedButton(onClick = { hz = v.toFloat(); apply() }) { Text("$v") }
+                        }
+                    }
+                    Text(
+                        "Hz maior = mira mais fluida e menos delay. Se o jogo travar, baixe para 90 ou 60.",
+                        fontSize = 12.sp
+                    )
+                    adjust("Suavização do movimento", smoothing, 0f..0.9f,
+                        { String.format(Locale.ROOT, "%.2f", it) }) { smoothing = it }
+                    Text("Suavização tira o tremido da mira; alta demais deixa a mira atrasada.", fontSize = 12.sp)
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Sensibilidade do cursor (modo seta)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    adjust("Sensibilidade", cursorSens, 0.2f..3f,
+                        { String.format(Locale.ROOT, "%.2fx", it) }) { cursorSens = it }
+                    adjust("Aceleração", cursorAccel, 0f..3f,
+                        { String.format(Locale.ROOT, "%.2f", it) }) { cursorAccel = it }
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Sensibilidade da visão FPS (mira)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    adjust("Sensi X (horizontal)", fpsX, 0.1f..3f,
+                        { String.format(Locale.ROOT, "%.2fx", it) }) { fpsX = it }
+                    adjust("Sensi Y (vertical)", fpsY, 0.1f..3f,
+                        { String.format(Locale.ROOT, "%.2fx", it) }) { fpsY = it }
+                    adjust("Aceleração", fpsAccel, 0f..3f,
+                        { String.format(Locale.ROOT, "%.2f", it) }) { fpsAccel = it }
+                    Text(
+                        "A aceleração agora usa a velocidade real do mouse, então o mesmo ajuste " +
+                            "funciona igual em mouse de 125 Hz ou 1000 Hz.",
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+        item {
+            if (msg.isNotEmpty()) Text(msg, color = Green)
+            Text(
+                "Delay de cada tecla: abra a bolha do cachorro no jogo, toque na tecla, " +
+                    "depois na engrenagem — lá tem o slider de delay (0 a 500 ms). " +
+                    "A visão FPS também pode ser removida no X dela e colocada de novo em Adicionar componente.",
+                fontSize = 12.sp
+            )
+        }
+    }
+}

@@ -38,6 +38,7 @@ struct TapBinding {
     int code;
     float x;  // 0..1
     float y;  // 0..1
+    int delayMs = 0;  // atraso antes do toque ao pressionar
 };
 
 struct Profile {
@@ -50,6 +51,8 @@ struct Profile {
 
     float fpsX = 1.0f, fpsY = 1.0f, fpsAccel = 0.0f;
     float cursorSens = 1.0f, cursorAccel = 0.0f;
+    int mouseHz = 120;        // taxa de atualização do mouse/mira
+    float smoothing = 0.0f;   // suavização do movimento (0 = desligada)
     int toggleKey = 59;  // KEY_F1
     int pauseKey = 88;   // KEY_F12
     float padDead = 0.15f, padLookSpeed = 900.0f;
@@ -95,6 +98,8 @@ private:
     void releaseAll();
     void zeroInputs();
     void keyInternal(int code, bool down, int64_t now);
+    int64_t frameMs() const;
+    void firePending(int64_t now);
     void updateStick();
     void applyLook(float dx, float dy, int64_t now);
     float pendX_ = 0, pendY_ = 0;
@@ -127,6 +132,16 @@ private:
     float lookX_ = 0, lookY_ = 0;
     int64_t lastLookMs_ = 0;
     int64_t lastTickMs_ = 0;
+    int64_t lastSynMs_ = 0;
+    float smoothX_ = 0, smoothY_ = 0;  // resíduo da suavização
+
+    struct PendingTap {
+        int id;
+        float x, y;
+        int64_t dueMs;
+        bool down;
+    };
+    std::vector<PendingTap> pending_;
 };
 
 }  // namespace b13

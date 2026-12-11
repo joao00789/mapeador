@@ -126,11 +126,11 @@ class B13UserService : IB13Service.Stub() {
         var sp = -1f
 
         while (!stopInjector) {
-            val n = MapperNative.nativePoll(buf, max, 16)
+            val n = MapperNative.nativePoll(buf, max, 8)
             applyBatch(buf, n)
 
             val now = SystemClock.uptimeMillis()
-            if (now - lastCb >= 16) {
+            if (now - lastCb >= 8) {
                 MapperNative.nativeState(st)
                 if (st[0] != sx || st[1] != sy || st[2] != sa || st[3] != sp) {
                     sx = st[0]; sy = st[1]; sa = st[2]; sp = st[3]
