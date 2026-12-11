@@ -34,11 +34,15 @@ private:
     std::deque<TouchAction> q_;
 };
 
+enum TapMode { kHold = 0, kTap = 1, kRelease = 2, kBoth = 3 };
+
 struct TapBinding {
     int code;
     float x;  // 0..1
     float y;  // 0..1
     int delayMs = 0;  // atraso antes do toque ao pressionar
+    TapMode mode = kHold;
+    int durationMs = 90;
 };
 
 struct Profile {
@@ -100,6 +104,7 @@ private:
     void keyInternal(int code, bool down, int64_t now);
     int64_t frameMs() const;
     void firePending(int64_t now);
+    void applyMouseMotion(int64_t now);
     void updateStick();
     void applyLook(float dx, float dy, int64_t now);
     float pendX_ = 0, pendY_ = 0;
@@ -131,6 +136,7 @@ private:
     float relX_ = 0, relY_ = 0;
     float lookX_ = 0, lookY_ = 0;
     int64_t lastLookMs_ = 0;
+    int64_t lastMouseProcessMs_ = 0;
     int64_t lastTickMs_ = 0;
     int64_t lastSynMs_ = 0;
     float smoothX_ = 0, smoothY_ = 0;  // resíduo da suavização

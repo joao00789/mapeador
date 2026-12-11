@@ -10,6 +10,7 @@ import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import com.b13.mapper.profile.ProfileStore
 
 /**
  * Janela de sobreposição em tela cheia que desenha o cursor do B13 (seta feita por código,
@@ -26,6 +27,8 @@ class CursorOverlay(private val context: Context) {
         val dp = context.getSharedPreferences("dog_mouse", Context.MODE_PRIVATE)
             .getFloat("cursor_dp", 22f)
         view.setSize(dp)
+        val prefs = context.getSharedPreferences("dog_mouse", Context.MODE_PRIVATE)
+        view.setKeyMap(ProfileStore.keyMapMarkers(ProfileStore.load(context)), prefs.getBoolean("show_keymap", true))
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -60,12 +63,23 @@ class CursorOverlay(private val context: Context) {
         view.set(x, y, aim, paused)
     }
 
+    fun updateKeyMap(text: String) {
+        val prefs = context.getSharedPreferences("dog_mouse", Context.MODE_PRIVATE)
+        view.setKeyMap(ProfileStore.keyMapMarkers(text), prefs.getBoolean("show_keymap", true))
+    }
+
+    fun setKeyMapVisible(visible: Boolean) {
+        view.setKeyMapVisible(visible)
+    }
+
     private class CursorView(ctx: Context) : View(ctx) {
         private val density = ctx.resources.displayMetrics.density
         private var cx = 0f
         private var cy = 0f
         private var aim = false
         private var paused = false
+        private var keyMapVisible = true
+        private var keyMap = emptyList<com.b13.mapper.profile.KeyMapMarker>()
 
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
@@ -85,6 +99,21 @@ class CursorOverlay(private val context: Context) {
         private val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = 11f * density
+            isFakeBoldText = true
+        }
+        private val keyFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(120, 20, 42, 78)
+            style = Paint.Style.FILL
+        }
+        private val keyStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(112, 151, 238)
+            style = Paint.Style.STROKE
+            strokeWidth = 2f * density
+        }
+        private val keyText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 11f * density
+            textAlign = Paint.Align.CENTER
             isFakeBoldText = true
         }
         private val path = Path()
@@ -121,6 +150,18 @@ class CursorOverlay(private val context: Context) {
             postInvalidateOnAnimation()
         }
 
+        fun setKeyMap(markers: List<com.b13.mapper.profile.KeyMapMarker>, visible: Boolean) {
+            keyMap = markers
+            keyMapVisible = visible
+            postInvalidateOnAnimation()
+        }
+
+        fun setKeyMapVisible(visible: Boolean) {
+            if (keyMapVisible == visible) return
+            keyMapVisible = visible
+            postInvalidateOnAnimation()
+        }
+
         override fun onDraw(canvas: Canvas) {
             val label = when {
                 paused -> "B13 · PAUSADO"
@@ -132,6 +173,17 @@ class CursorOverlay(private val context: Context) {
             val h = badgeText.textSize + pad
             canvas.drawRoundRect(8f * density, 8f * density, 8f * density + w, 8f * density + h, h / 2, h / 2, badgeBg)
             canvas.drawText(label, 8f * density + pad, 8f * density + h - pad * 0.8f, badgeText)
+
+            if (keyMapVisible) {
+                val radius = 20f * density
+                keyMap.forEach { marker ->
+                    val x = marker.x * width
+                    val y = marker.y * height
+                    canvas.drawCircle(x, y, radius, keyFill)
+                    canvas.drawCircle(x, y, radius, keyStroke)
+                    canvas.drawText(marker.label.take(9), x, y + keyText.textSize * 0.35f, keyText)
+                }
+            }
 
             if (aim || paused) return
             canvas.save()

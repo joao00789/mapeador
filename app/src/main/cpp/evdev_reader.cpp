@@ -251,7 +251,9 @@ void EvdevReader::handle(Dev& d, const input_event& e, int64_t now) {
             if (d.info.pad && e.code < 0x40) core_.onAbs(e.code, e.value, d.amin[e.code], d.amax[e.code]);
             break;
         case EV_SYN:
-            if (e.code == SYN_REPORT) core_.onSyn(now);
+            // Teclados e controles também enviam SYN_REPORT. Não deixe esses
+            // pacotes consumirem ou alterarem o intervalo dos deltas do mouse.
+            if (e.code == SYN_REPORT && d.info.mouse) core_.onSyn(now);
             else if (e.code == SYN_DROPPED) releaseState(d, now);
             break;
         default:

@@ -28,6 +28,7 @@ class MapperService : Service() {
     companion object {
         const val ACTION_START = "com.b13.mapper.START"
         const val ACTION_STOP = "com.b13.mapper.STOP"
+        const val ACTION_UPDATE_PROFILE = "com.b13.mapper.UPDATE_PROFILE"
         private const val CHANNEL = "b13_mapper"
         private const val NOTIF_ID = 1301
         private const val MAX_RETRIES = 3
@@ -92,12 +93,22 @@ class MapperService : Service() {
                 stopMapping()
                 stopSelf()
             }
+            ACTION_UPDATE_PROFILE -> updateProfile()
             else -> {
                 target = intent?.getStringExtra("pkg") ?: target
                 startMapping()
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun updateProfile() {
+        val text = ProfileStore.load(this)
+        overlay?.updateKeyMap(text)
+        if (!active) return
+        val service = ServiceHub.service ?: return
+        val (w, h) = ScreenSize.landscape(this)
+        Thread { try { service.setProfile(text, w, h) } catch (_: Throwable) {} }.start()
     }
 
     override fun onDestroy() {

@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -39,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,23 +68,23 @@ import com.b13.mapper.shizuku.ShizukuState
 import com.b13.mapper.R
 import java.util.Locale
 
-private val Ambar = Color(0xFF3B82A6)
-private val Noite = Color(0xFFDADCFB)
-private val Painel = Color(0xFF4A4FAC)
-private val Nevoa = Color(0xFF20212C)
-private val Green = Color(0xFF4FD1A5)
+private val Ambar = Color(0xFF6388DB)
+private val Noite = Color(0xFF111923)
+private val Painel = Color(0xFF1B2635)
+private val Nevoa = Color(0xFFE6EDF7)
+private val Green = Color(0xFF55C59A)
 private val Red = Color(0xFFCE7184)
-private val Azul = Color(0xFF6267E8)
+private val Azul = Color(0xFF4D70C8)
 
 @Composable
 fun B13Theme(content: @Composable () -> Unit) {
     val scheme = darkColorScheme(
         primary = Azul, onPrimary = Color.White,
-        outline = Color(0xFF6B70BC), outlineVariant = Color(0xFF6B70BC),
+        outline = Color(0xFF40516B), outlineVariant = Color(0xFF40516B),
         secondaryContainer = Painel, onSecondaryContainer = Color.White,
         background = Noite, onBackground = Nevoa,
         surface = Noite, onSurface = Nevoa,
-        surfaceVariant = Color(0xFFC4C7E3), onSurfaceVariant = Color(0xFF41435C),
+        surfaceVariant = Color(0xFF27364A), onSurfaceVariant = Color(0xFFB7C3D4),
         surfaceContainer = Painel, surfaceContainerHighest = Painel
     )
     MaterialTheme(colorScheme = scheme, content = content)
@@ -129,8 +131,11 @@ fun B13App(shizuku: ShizukuManager, scanner: DeviceScanner, test: TestState) {
                 0 -> LibraryScreen(connected, onActivation = { tab = 4 })
                 1 -> SimpleInfoScreen("Conta", "A área da conta aparecerá aqui.")
                 2 -> SimpleInfoScreen("Loteria", "A área de loteria aparecerá aqui.")
-                3 -> SettingsScreen(shizuku, onShizuku = { tab = 4 })
-                else -> ShizukuScreen(shizuku, onClose = { tab = 0 })
+                3 -> SettingsScreen(shizuku, onShizuku = { tab = 4 }, onKeymap = { tab = 5 }, onMouse = { tab = 6 })
+                4 -> ShizukuScreen(shizuku, onClose = { tab = 0 })
+                5 -> KeymapEditorScreen(onExit = { tab = 3 })
+                6 -> MouseScreen(onBack = { tab = 3 })
+                else -> LibraryScreen(connected, onActivation = { tab = 4 })
             }
         }
     }
@@ -229,7 +234,7 @@ private fun stateDescription(state: ShizukuState) = when (state) {
 }
 
 @Composable
-private fun SettingsScreen(shizuku: ShizukuManager, onShizuku: () -> Unit) {
+private fun SettingsScreen(shizuku: ShizukuManager, onShizuku: () -> Unit, onKeymap: () -> Unit, onMouse: () -> Unit) {
     val context = LocalContext.current
     var help by remember { mutableStateOf<String?>(null) }
     var resetConfirm by remember { mutableStateOf(false) }
@@ -239,6 +244,15 @@ private fun SettingsScreen(shizuku: ShizukuManager, onShizuku: () -> Unit) {
     }
     LazyColumn(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("Configurações", fontSize = 25.sp, fontWeight = FontWeight.Black) }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Mapeamento", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    OutlinedButton(onClick = onKeymap, modifier = Modifier.fillMaxWidth()) { Text("Editar keymap e teclas visíveis") }
+                    OutlinedButton(onClick = onMouse, modifier = Modifier.fillMaxWidth()) { Text("Mouse, sensibilidade e polling") }
+                }
+            }
+        }
         item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -311,7 +325,7 @@ private fun ActivationRow(title: String, subtitle: String, onClick: () -> Unit) 
             horizontalArrangement = Arrangement.SpaceBetween) {
             Column {
                 Text(title, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, fontSize = 12.sp, color = Color(0xFF41435C))
+                Text(subtitle, fontSize = 12.sp, color = Color(0xFFB7C3D4))
             }
             Text("›", fontSize = 24.sp, color = Azul)
         }
@@ -466,7 +480,7 @@ private fun pct(v: Float) = "${(v * 100).toInt()}%"
 
 /** Ajustes do mouse: tamanho da seta, Hz, sensibilidades e suavização. */
 @Composable
-private fun MouseScreen() {
+private fun MouseScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("dog_mouse", Context.MODE_PRIVATE) }
 
@@ -483,11 +497,11 @@ private fun MouseScreen() {
     var smoothing by remember { mutableFloatStateOf(profileValues("MOUSE", 2, listOf(120f, 0f))[1]) }
     val cursor0 = profileValues("CURSOR", 2, listOf(1f, 0f))
     var cursorSens by remember { mutableFloatStateOf(cursor0[0]) }
-    var cursorAccel by remember { mutableFloatStateOf(cursor0[1]) }
+    var cursorAccel by remember { mutableFloatStateOf(0f) }
     val fps0 = profileValues("FPS", 3, listOf(1f, 1f, 0f))
     var fpsX by remember { mutableFloatStateOf(fps0[0]) }
     var fpsY by remember { mutableFloatStateOf(fps0[1]) }
-    var fpsAccel by remember { mutableFloatStateOf(fps0[2]) }
+    var fpsAccel by remember { mutableFloatStateOf(0f) }
     var msg by remember { mutableStateOf("") }
 
     fun apply() {
@@ -524,20 +538,21 @@ private fun MouseScreen() {
         Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item { TextButton(onClick = onBack) { Text("‹ Configurações") } }
         item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Seta e taxa do mouse", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     adjust("Tamanho da seta", cursorDp, 12f..48f, { "${it.toInt()} dp" }) { cursorDp = it }
-                    Text("Hz do mouse (atualização da mira e do cursor): ${hz.toInt()} Hz")
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(60, 90, 120, 180, 240, 360).forEach { v ->
-                            if (hz.toInt() == v) Button(onClick = { hz = v.toFloat(); apply() }) { Text("$v") }
-                            else OutlinedButton(onClick = { hz = v.toFloat(); apply() }) { Text("$v") }
+                    Text("Taxa de atualização do mapeador: ${if (hz >= 1000f) "Sem limite" else "${hz.toInt()} Hz"}")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("125 Hz" to 125, "250 Hz" to 250, "500 Hz" to 500, "Sem limite" to 1000).forEach { (label, value) ->
+                            if (hz.toInt() == value) Button(onClick = { hz = value.toFloat(); apply() }) { Text(label, maxLines = 1) }
+                            else OutlinedButton(onClick = { hz = value.toFloat(); apply() }) { Text(label, maxLines = 1) }
                         }
                     }
                     Text(
-                        "Hz maior = mira mais fluida e menos delay. Se o jogo travar, baixe para 90 ou 60.",
+                        "Ajusta o processamento do mapeamento, não o polling físico do mouse. Sem limite usa o máximo interno (até 500 Hz); em aparelhos lentos, prefira 125 ou 250 Hz.",
                         fontSize = 12.sp
                     )
                     adjust("Suavização do movimento", smoothing, 0f..0.9f,
@@ -550,10 +565,9 @@ private fun MouseScreen() {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Sensibilidade do cursor (modo seta)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    adjust("Sensibilidade", cursorSens, 0.2f..3f,
+                    adjust("Sensibilidade", cursorSens, 0.1f..6f,
                         { String.format(Locale.ROOT, "%.2fx", it) }) { cursorSens = it }
-                    adjust("Aceleração", cursorAccel, 0f..3f,
-                        { String.format(Locale.ROOT, "%.2f", it) }) { cursorAccel = it }
+                    Text("Resposta linear para manter a velocidade constante.", fontSize = 12.sp)
                 }
             }
         }
@@ -561,15 +575,12 @@ private fun MouseScreen() {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Sensibilidade da visão FPS (mira)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    adjust("Sensi X (horizontal)", fpsX, 0.1f..3f,
+                    adjust("Sensi X (horizontal)", fpsX, 0.1f..6f,
                         { String.format(Locale.ROOT, "%.2fx", it) }) { fpsX = it }
-                    adjust("Sensi Y (vertical)", fpsY, 0.1f..3f,
+                    adjust("Sensi Y (vertical)", fpsY, 0.1f..6f,
                         { String.format(Locale.ROOT, "%.2fx", it) }) { fpsY = it }
-                    adjust("Aceleração", fpsAccel, 0f..3f,
-                        { String.format(Locale.ROOT, "%.2f", it) }) { fpsAccel = it }
                     Text(
-                        "A aceleração agora usa a velocidade real do mouse, então o mesmo ajuste " +
-                            "funciona igual em mouse de 125 Hz ou 1000 Hz.",
+                        "A sensibilidade horizontal e vertical são lineares: a velocidade não muda quando você move o mouse mais rápido ou pressiona outras teclas.",
                         fontSize = 12.sp
                     )
                 }

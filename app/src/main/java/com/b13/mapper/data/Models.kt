@@ -34,7 +34,7 @@ data class HudButton(
     val y: Float,
     val sizeDp: Float = 64f,
     val opacity: Float = 0.8f,
-    val action: ActionType = ActionType.TAP,
+    val action: ActionType = ActionType.HOLD,
     val holdMs: Long = 0L,
     val componentType: ComponentType = ComponentType.TOQUE,
 )
@@ -65,13 +65,13 @@ data class GameProfile(
     // Visão FPS (mira com o mouse), como no editor do vídeo
     val fpsSensH: Float = 350f,
     val fpsSensV: Float = 350f,
-    val fpsAccel: Float = 7f,
+    val fpsAccel: Float = 0f,
     val fpsAntiFreeze: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     companion object {
         fun defaultButtons() = listOf(
-            HudButton(label = "TIRO", keyCode = android.view.KeyEvent.KEYCODE_F, x = 0.82f, y = 0.72f, sizeDp = 72f, componentType = ComponentType.TOQUE),
+            HudButton(label = "TIRO", keyCode = android.view.KeyEvent.KEYCODE_F, x = 0.82f, y = 0.72f, sizeDp = 72f, action = ActionType.HOLD, componentType = ComponentType.TOQUE),
             HudButton(label = "PULO", keyCode = android.view.KeyEvent.KEYCODE_SPACE, x = 0.88f, y = 0.55f),
             HudButton(label = "AGACHAR", keyCode = android.view.KeyEvent.KEYCODE_C, x = 0.72f, y = 0.82f),
             HudButton(label = "CORRER", keyCode = android.view.KeyEvent.KEYCODE_SHIFT_LEFT, x = 0.30f, y = 0.55f),

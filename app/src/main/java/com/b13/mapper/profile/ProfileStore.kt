@@ -5,6 +5,8 @@ import android.util.DisplayMetrics
 import android.view.WindowManager
 import java.io.File
 
+data class KeyMapMarker(val label: String, val x: Float, val y: Float)
+
 object ProfileStore {
     private const val FILE = "perfil_padrao.txt"
 
@@ -26,7 +28,8 @@ object ProfileStore {
 # TOGGLE tecla    alterna MIRA <-> CURSOR
 # PAUSE tecla     pausa/retoma e devolve teclado e mouse ao Android
 # PAD zona_morta velocidade_da_mira                (analogicos do controle)
-# TAP tecla x y [delay_ms]   mantem um toque naquela posicao enquanto a tecla estiver pressionada
+# TAP tecla x y [delay_ms modo duracao_ms]   HOLD (padrao), TAP, RELEASE ou BOTH
+# HOLD mantém o toque enquanto a tecla estiver pressionada; TAP usa um toque curto
 #                 (botoes do mouse so funcionam como TAP no modo MIRA)
 
 STICK W S A D 0.14 0.70 0.12
@@ -73,6 +76,23 @@ TAP PAD_Y 0.62 0.72
     } catch (_: Throwable) {
         false
     }
+
+    fun keyMapMarkers(text: String): List<KeyMapMarker> = text.lineSequence().mapNotNull { line ->
+        val fields = line.substringBefore('#').trim().split(Regex("\\s+"))
+        if (fields.size < 4 || !fields[0].equals("TAP", ignoreCase = true)) return@mapNotNull null
+        val x = fields[2].toFloatOrNull()?.takeIf { it in 0f..1f } ?: return@mapNotNull null
+        val y = fields[3].toFloatOrNull()?.takeIf { it in 0f..1f } ?: return@mapNotNull null
+        val label = when (fields[1].uppercase()) {
+            "NONE" -> "?"
+            "MOUSE_LEFT" -> "Mouse 1"
+            "MOUSE_RIGHT" -> "Mouse 2"
+            "MOUSE_MIDDLE" -> "Mouse 3"
+            "MOUSE_SIDE" -> "Mouse 4"
+            "MOUSE_EXTRA" -> "Mouse 5"
+            else -> fields[1].uppercase()
+        }
+        KeyMapMarker(label, x, y)
+    }.toList()
 }
 
 /** Tamanho da tela em paisagem (os jogos de mapeamento rodam deitados). */

@@ -173,7 +173,7 @@ bool parseProfile(const std::string& text, Profile& p, std::string& err) {
             float hz = 0;
             if (!parseFloat(t[1], hz) || !parseFloat(t[2], p.smoothing))
                 return fail("números inválidos em MOUSE");
-            if (hz < 30.0f || hz > 500.0f) return fail("hz deve estar entre 30 e 500");
+            if (hz < 30.0f || hz > 1000.0f) return fail("hz deve estar entre 30 e 1000");
             if (p.smoothing < 0.0f || p.smoothing > 0.95f) return fail("suavizacao deve estar entre 0 e 0.95");
             p.mouseHz = static_cast<int>(hz);
         } else if (cmd == "TOGGLE" || cmd == "PAUSE") {
@@ -188,9 +188,13 @@ bool parseProfile(const std::string& text, Profile& p, std::string& err) {
             if (p.padDead < 0.0f || p.padDead > 0.9f) return fail("zona morta deve estar entre 0 e 0.9");
             if (p.padLookSpeed <= 0.0f || p.padLookSpeed > 10000.0f) return fail("velocidade inválida");
         } else if (cmd == "TAP") {
-            if (t.size() != 4 && t.size() != 5) return fail("TAP precisa de: tecla x y [delay_ms]");
+            if (t.size() != 4 && t.size() != 5 && t.size() != 7)
+                return fail("TAP precisa de: tecla x y [delay_ms modo duracao_ms]");
             TapBinding b{};
-            if (!lookupKey(t[1], b.code)) return fail("tecla desconhecida '" + t[1] + "'");
+            std::string keyToken = t[1];
+            for (auto& c : keyToken) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            if (keyToken == "NONE") b.code = 0;
+            else if (!lookupKey(t[1], b.code)) return fail("tecla desconhecida '" + t[1] + "'");
             if (!parseFloat(t[2], b.x) || !parseFloat(t[3], b.y)) return fail("números inválidos em TAP");
             if (!unit(b.x) || !unit(b.y)) return fail("x e y devem estar entre 0 e 1");
             if (t.size() == 5) {
@@ -198,6 +202,21 @@ bool parseProfile(const std::string& text, Profile& p, std::string& err) {
                 if (!parseFloat(t[4], d) || d < 0.0f || d > 1000.0f)
                     return fail("delay_ms deve estar entre 0 e 1000");
                 b.delayMs = static_cast<int>(d);
+            } else if (t.size() == 7) {
+                float delay = 0, duration = 0;
+                if (!parseFloat(t[4], delay) || delay < 0.0f || delay > 1000.0f)
+                    return fail("delay_ms deve estar entre 0 e 1000");
+                b.delayMs = static_cast<int>(delay);
+                std::string mode = t[5];
+                for (auto& c : mode) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                if (mode == "HOLD") b.mode = kHold;
+                else if (mode == "TAP") b.mode = kTap;
+                else if (mode == "RELEASE") b.mode = kRelease;
+                else if (mode == "BOTH") b.mode = kBoth;
+                else return fail("modo TAP inválido: use HOLD, TAP, RELEASE ou BOTH");
+                if (!parseFloat(t[6], duration) || duration < 20.0f || duration > 1000.0f)
+                    return fail("duracao_ms deve estar entre 20 e 1000");
+                b.durationMs = static_cast<int>(duration);
             }
             if (p.taps.size() >= kMaxTaps) return fail("máximo de 24 comandos TAP");
             p.taps.push_back(b);
@@ -271,6 +290,8 @@ void MapperCore::zeroInputs() {
     trigL_ = trigR_ = false;
     hatX_ = hatY_ = 0;
     relX_ = relY_ = 0;
+    lastSynMs_ = 0;
+    lastMouseProcessMs_ = 0;
     pendX_ = pendY_ = 0;
     smoothX_ = smoothY_ = 0;
     pending_.clear();
@@ -441,6 +462,19 @@ void MapperCore::keyInternal(int code, bool down, int64_t now) {
             return;
         }
     }
+    auto scheduleTap = [&](const TapBinding& binding, int id, int64_t due) {
+        // Cliques repetidos no mesmo mapeamento aguardam o toque anterior
+        // terminar, para não colapsarem no mesmo dedo virtual.
+        for (const auto& pending : pending_) {
+            if (pending.id == id && !pending.down) due = std::max(due, pending.dueMs);
+        }
+        if (isActive(id)) {
+            touchUp(id);
+            due = std::max(due, now + 1);
+        }
+        pending_.push_back({id, binding.x * w_, binding.y * h_, due, true});
+        pending_.push_back({id, binding.x * w_, binding.y * h_, due + binding.durationMs, false});
+    };
     if (isMouseButton(code) && !aim_) {
         if (code == BTN_LEFT) {
             if (down) touchDown(kPtrCursor, cx_, cy_);
@@ -453,18 +487,25 @@ void MapperCore::keyInternal(int code, bool down, int64_t now) {
         if (b.code != code) continue;
         const int id = kPtrTap0 + static_cast<int>(i);
         if (down) {
-            if (b.delayMs > 0) pending_.push_back({id, b.x * w_, b.y * h_, now + b.delayMs, true});
-            else touchDown(id, b.x * w_, b.y * h_);
-        } else {
-            // Soltou antes do delay acabar: o toque ainda acontece, rapidinho.
-            bool queued = false;
-            for (const auto& p : pending_) {
-                if (p.id == id && p.down) {
-                    pending_.push_back({id, p.x, p.y, p.dueMs + 30, false});
-                    queued = true;
-                }
+            if (b.mode == kHold) {
+                if (b.delayMs > 0) pending_.push_back({id, b.x * w_, b.y * h_, now + b.delayMs, true});
+                else touchDown(id, b.x * w_, b.y * h_);
+            } else if (b.mode == kTap || b.mode == kBoth) {
+                scheduleTap(b, id, now + b.delayMs);
             }
-            if (!queued) touchUp(id);
+        } else {
+            if (b.mode == kHold) {
+                const bool waiting = std::any_of(pending_.begin(), pending_.end(),
+                    [id](const PendingTap& p) { return p.id == id && p.down; });
+                if (waiting) {
+                    pending_.erase(std::remove_if(pending_.begin(), pending_.end(),
+                        [id](const PendingTap& p) { return p.id == id; }), pending_.end());
+                } else {
+                    touchUp(id);
+                }
+            } else if (b.mode == kRelease || b.mode == kBoth) {
+                scheduleTap(b, id, now + b.delayMs);
+            }
         }
     }
 }
@@ -544,18 +585,20 @@ void MapperCore::onAbs(int axis, int value, int minV, int maxV) {
 
 void MapperCore::onSyn(int64_t now) {
     std::lock_guard<std::mutex> lock(m_);
-    if (paused_ || (relX_ == 0.0f && relY_ == 0.0f)) {
+    if (paused_) {
         relX_ = relY_ = 0;
+        lastSynMs_ = now;
+        lastMouseProcessMs_ = now;
         return;
     }
-    // Aceleração pela velocidade real (contagens/segundo): o mesmo ajuste vale
-    // para mouse de 125 Hz ou de 1000 Hz, sem depender do tamanho de cada evento.
-    const int64_t dtMs = lastSynMs_ == 0 ? 8 : std::clamp<int64_t>(now - lastSynMs_, 1, 100);
     lastSynMs_ = now;
-    const float mag = std::sqrt(relX_ * relX_ + relY_ * relY_);
-    const float speed = mag * 1000.0f / static_cast<float>(dtMs);  // contagens/s
-    const float curve = std::min(speed / 4000.0f, 1.0f);
+    applyMouseMotion(now);
+}
 
+void MapperCore::applyMouseMotion(int64_t now) {
+    if (relX_ == 0.0f && relY_ == 0.0f) return;
+    if (lastMouseProcessMs_ != 0 && now - lastMouseProcessMs_ < frameMs()) return;
+    lastMouseProcessMs_ = now;
     // Suavização opcional: parte do movimento fica para os próximos quadros
     // (o tick esvazia o resíduo), tirando o tremido sem perder distância.
     float dx = relX_, dy = relY_;
@@ -570,13 +613,12 @@ void MapperCore::onSyn(int64_t now) {
     }
 
     if (aim_) {
-        const float boost = prof_.lsens * (1.0f + prof_.fpsAccel * curve);
-        applyLook(dx * boost * prof_.fpsX, dy * boost * prof_.fpsY, now);
+        // Mira linear: a mesma distância física sempre produz o mesmo giro.
+        applyLook(dx * prof_.lsens * prof_.fpsX, dy * prof_.lsens * prof_.fpsY, now);
         lastLookMs_ = now;
     } else {
-        const float f = prof_.cursorSens * (1.0f + prof_.cursorAccel * curve);
-        cx_ = std::clamp(cx_ + dx * f, 0.0f, w_ - 1.0f);
-        cy_ = std::clamp(cy_ + dy * f, 0.0f, h_ - 1.0f);
+        cx_ = std::clamp(cx_ + dx * prof_.cursorSens, 0.0f, w_ - 1.0f);
+        cy_ = std::clamp(cy_ + dy * prof_.cursorSens, 0.0f, h_ - 1.0f);
         touchMove(kPtrCursor, cx_, cy_);
     }
     relX_ = relY_ = 0;
@@ -586,6 +628,7 @@ void MapperCore::tick(int64_t now) {
     std::lock_guard<std::mutex> lock(m_);
     int64_t dt = lastTickMs_ == 0 ? 0 : now - lastTickMs_;
     firePending(now);
+    if (!paused_) applyMouseMotion(now);
     // Mouse parado há um tempo e dedo virtual muito longe do ponto da mira:
     // solta para o próximo movimento recomeçar do centro. Limiar bem maior que
     // antes, para não interromper a mira no meio do uso.
@@ -632,7 +675,7 @@ void MapperCore::tick(int64_t now) {
 
 bool MapperCore::needsFastTick() {
     std::lock_guard<std::mutex> lock(m_);
-    return padRX_ != 0.0f || padRY_ != 0.0f || padLooking_ || pendX_ != 0.0f || pendY_ != 0.0f ||
+    return relX_ != 0.0f || relY_ != 0.0f || padRX_ != 0.0f || padRY_ != 0.0f || padLooking_ || pendX_ != 0.0f || pendY_ != 0.0f ||
            !pending_.empty() || std::fabs(smoothX_) > 0.05f || std::fabs(smoothY_) > 0.05f;
 }
 
