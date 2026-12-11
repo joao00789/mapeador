@@ -285,6 +285,11 @@ void MapperCore::toggleAim() {
     relX_ = relY_ = 0;
     pendX_ = pendY_ = 0;
     aim_ = !aim_;
+    // Ao liberar o mouse, a seta volta para o meio da tela, como no PC.
+    if (!aim_) {
+        cx_ = w_ / 2.0f;
+        cy_ = h_ / 2.0f;
+    }
 }
 
 void MapperCore::updateStick() {
@@ -333,16 +338,17 @@ void MapperCore::applyLook(float dx, float dy, int64_t now) {
         return;
     }
 
-    // Área retangular, bem maior que o antigo círculo e sempre dentro da tela.
-    const float minX = std::max(cx0 - R * 2.0f, 1.0f);
-    const float maxX = std::min(cx0 + R * 2.0f, w_ - 2.0f);
-    const float minY = std::max(cy0 - R * 1.5f, 1.0f);
-    const float maxY = std::min(cy0 + R * 1.5f, h_ - 2.0f);
+    // Arrasto "infinito": o dedo virtual pode passar dos limites da tela.
+    // O limite abaixo é só uma proteção, a dezenas de telas de distância.
+    const float minX = cx0 - w_ * 50.0f;
+    const float maxX = cx0 + w_ * 50.0f;
+    const float minY = cy0 - h_ * 50.0f;
+    const float maxY = cy0 + h_ * 50.0f;
 
     const float nx = lookX_ + pendX_;
     const float ny = lookY_ + pendY_;
-    lookX_ = std::clamp(nx, minX, std::max(minX, maxX));
-    lookY_ = std::clamp(ny, minY, std::max(minY, maxY));
+    lookX_ = std::clamp(nx, minX, maxX);
+    lookY_ = std::clamp(ny, minY, maxY);
     // O que passou da borda fica guardado para depois de recentralizar.
     pendX_ = std::clamp(nx - lookX_, -R, R);
     pendY_ = std::clamp(ny - lookY_, -R, R);
