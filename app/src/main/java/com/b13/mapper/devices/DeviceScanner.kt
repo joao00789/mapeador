@@ -52,7 +52,7 @@ class DeviceScanner(context: Context) : InputManager.InputDeviceListener {
     }
 
     fun rescan() {
-        val found = InputDevice.getDeviceIds().mapNotNull { id ->
+        val found = InputDevice.getDeviceIds().toList().mapNotNull { id ->
             InputDevice.getDevice(id)?.let(::describe)
         }
         devices.clear()

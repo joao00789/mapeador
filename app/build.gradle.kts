@@ -69,4 +69,7 @@ dependencies {
 
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+
+    // Gson é usado pelo ProfileManager antigo (perfis em JSON).
+    implementation("com.google.code.gson:gson:2.11.0")
 }
