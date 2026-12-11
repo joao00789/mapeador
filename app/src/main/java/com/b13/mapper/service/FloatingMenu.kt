@@ -64,6 +64,27 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
         setOnClickListener { click() }
     }
 
+    /** Deslizante para sensi X (0), sensi Y (1) e aceleração (2). */
+    private fun slider(box: LinearLayout, name: String, i: Int, max: Float) {
+        val label = TextView(ctx).apply { setTextColor(Color.WHITE) }
+        fun refresh() { label.text = "$name: %.2f".format(fps[i]) }
+        refresh()
+        box.addView(label)
+        box.addView(SeekBar(ctx).apply {
+            this.max = 100
+            progress = (fps[i] / max * 100).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, v: Int, user: Boolean) {
+                    if (!user) return
+                    fps[i] = (v * max / 100).coerceAtLeast(if (i == 2) 0f else 0.1f)
+                    refresh()
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        })
+    }
+
     /** Espera o próximo botão do mouse ou do teclado. Cancelar é pelo toque do dedo. */
     private fun capture(done: (String) -> Unit) {
         val layer = root ?: return
