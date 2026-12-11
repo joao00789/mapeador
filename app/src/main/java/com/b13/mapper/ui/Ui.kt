@@ -1,6 +1,13 @@
 package com.b13.mapper.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,11 +23,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,41 +49,70 @@ import com.b13.mapper.shizuku.ShizukuManager
 import com.b13.mapper.shizuku.ShizukuState
 import java.util.Locale
 
-private val Orange = Color(0xFFFF6A00)
-private val Green = Color(0xFF2E9E5B)
-private val Red = Color(0xFFD64545)
+private val Ambar = Color(0xFFFFC83D)
+private val Noite = Color(0xFF14162B)
+private val Painel = Color(0xFF212545)
+private val Nevoa = Color(0xFFEDEEFA)
+private val Green = Color(0xFF4FD1A5)
+private val Red = Color(0xFFFF7A7A)
 
 @Composable
 fun B13Theme(content: @Composable () -> Unit) {
-    val scheme = if (isSystemInDarkTheme()) {
-        darkColorScheme(primary = Orange, background = Color(0xFF121212), surface = Color(0xFF1C1C1E))
-    } else {
-        lightColorScheme(primary = Orange)
-    }
+    val scheme = darkColorScheme(
+        primary = Ambar, onPrimary = Noite,
+        secondaryContainer = Painel, onSecondaryContainer = Nevoa,
+        background = Noite, onBackground = Nevoa,
+        surface = Noite, onSurface = Nevoa,
+        surfaceVariant = Painel, onSurfaceVariant = Nevoa,
+        surfaceContainer = Painel, surfaceContainerHighest = Painel
+    )
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
 @Composable
 fun B13App(shizuku: ShizukuManager, scanner: DeviceScanner, test: TestState) {
-    var tab by remember { mutableIntStateOf(0) }
-    val titles = listOf("Mapear", "Shizuku", "Dispositivos", "Teste")
+    var tab by remember { mutableIntStateOf(4) }
+    val titles = listOf("Mapear", "Shizuku", "Dispositivos", "Teste", "Jogos")
+    val connected = shizuku.state == ShizukuState.CONNECTED
 
     LaunchedEffect(tab) { if (tab != 3) test.active = false }
 
     Scaffold(
         topBar = {
-            Column {
+            Row(
+                Modifier.statusBarsPadding().fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 Text(
-                    "B13 MAPPER PRO",
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Black,
-                    color = Orange
+                    "B13",
+                    modifier = Modifier.background(Ambar, CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp))
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    fontSize = 22.sp, fontWeight = FontWeight.Black, color = Noite
                 )
-                TabRow(selectedTabIndex = tab) {
-                    titles.forEachIndexed { i, t ->
-                        Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
-                    }
+                // Luz de status sempre visível; tocar abre a tela do Shizuku.
+                Text(
+                    if (connected) "● Pronto para jogar" else "● Conectar Shizuku",
+                    modifier = Modifier.clickable { tab = 1 }.padding(8.dp),
+                    color = if (connected) Green else Red
+                )
+            }
+        },
+        bottomBar = {
+            NavigationBar(containerColor = Painel) {
+                titles.forEachIndexed { i, t ->
+                    NavigationBarItem(
+                        selected = tab == i,
+                        onClick = { tab = i },
+                        icon = {
+                            Box(
+                                Modifier.size(width = 20.dp, height = 5.dp)
+                                    .background(if (tab == i) Noite else Nevoa, CutCornerShape(2.dp))
+                            )
+                        },
+                        label = { Text(t, fontSize = 11.sp) },
+                        colors = NavigationBarItemDefaults.colors(indicatorColor = Ambar)
+                    )
                 }
             }
         }
@@ -89,7 +122,8 @@ fun B13App(shizuku: ShizukuManager, scanner: DeviceScanner, test: TestState) {
                 0 -> MapScreen(shizuku)
                 1 -> ShizukuScreen(shizuku)
                 2 -> DevicesScreen(scanner, shizuku, onTest = { tab = 3 })
-                else -> TestScreen(test)
+                3 -> TestScreen(test)
+                else -> LibraryScreen(connected)
             }
         }
     }

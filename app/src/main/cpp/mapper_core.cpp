@@ -158,6 +158,10 @@ bool parseProfile(const std::string& text, Profile& p, std::string& err) {
             if (p.lr < 0.02f || p.lr > 1.0f) return fail("raio deve estar entre 0.02 e 1");
             if (p.lsens <= 0.0f || p.lsens > 20.0f) return fail("sensibilidade deve estar entre 0 e 20");
             p.hasLook = true;
+        } else if (cmd == "FPS") {
+            if (t.size() != 4 || !parseFloat(t[1], p.fpsX) || !parseFloat(t[2], p.fpsY) ||
+                !parseFloat(t[3], p.fpsAccel))
+                return fail("FPS precisa de: sensi_x sensi_y aceleração");
         } else if (cmd == "CURSOR") {
             if (t.size() != 3) return fail("CURSOR precisa de: sensibilidade aceleração");
             if (!parseFloat(t[1], p.cursorSens) || !parseFloat(t[2], p.cursorAccel))
@@ -492,7 +496,9 @@ void MapperCore::onSyn(int64_t now) {
         return;
     }
     if (aim_) {
-        applyLook(relX_ * prof_.lsens, relY_ * prof_.lsens, now);
+        const float speed = std::sqrt(relX_ * relX_ + relY_ * relY_);
+        const float boost = prof_.lsens * (1.0f + prof_.fpsAccel * std::min(speed, 50.0f) / 50.0f);
+        applyLook(relX_ * boost * prof_.fpsX, relY_ * boost * prof_.fpsY, now);
     } else {
         const float mag = std::sqrt(relX_ * relX_ + relY_ * relY_);
         const float f = prof_.cursorSens * (1.0f + prof_.cursorAccel * std::min(mag, 50.0f) / 50.0f);

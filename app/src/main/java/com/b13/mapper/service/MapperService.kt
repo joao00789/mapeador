@@ -35,6 +35,7 @@ class MapperService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var overlay: CursorOverlay? = null
+    private var menu: FloatingMenu? = null
     private var active = false
     private var retries = 0
 
@@ -97,6 +98,7 @@ class MapperService : Service() {
 
         try {
             overlay = CursorOverlay(this).also { it.show() }
+            menu = FloatingMenu(this).also { it.show() }
         } catch (t: Throwable) {
             return fail("Não foi possível criar o cursor na tela: ${t.message}")
         }
@@ -151,6 +153,8 @@ class MapperService : Service() {
                 ServiceHub.unbind()
             }.start()
         }
+        menu?.hide()
+        menu = null
         overlay?.hide()
         overlay = null
         MapperState.running = false

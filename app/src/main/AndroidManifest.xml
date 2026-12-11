@@ -12,6 +12,10 @@
 
     <!-- Necessário no Android 11+ para enxergar o app Shizuku instalado -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <package android:name="moe.shizuku.privileged.api" />
     </queries>
 

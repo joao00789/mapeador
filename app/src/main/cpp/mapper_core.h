@@ -48,6 +48,7 @@ struct Profile {
     bool hasLook = false;
     float lcx = 0.65f, lcy = 0.5f, lr = 0.2f, lsens = 1.0f;
 
+    float fpsX = 1.0f, fpsY = 1.0f, fpsAccel = 0.0f;
     float cursorSens = 1.0f, cursorAccel = 0.0f;
     int toggleKey = 59;  // KEY_F1
     int pauseKey = 88;   // KEY_F12
