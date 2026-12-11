@@ -5,6 +5,10 @@ import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.painterResource
+import com.b13.mapper.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,13 +35,34 @@ fun LibraryScreen(ready: Boolean) {
     fun store(s: Set<String>) { saved = s; prefs.edit().putStringSet("apps", s).apply() }
 
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Button(onClick = { adding = !adding }) { Text(if (adding) "Concluir" else "Adicionar app") } }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Image(painterResource(R.drawable.dog), null, Modifier.size(84.dp))
+                    Column(Modifier.padding(start = 16.dp)) {
+                        Text("Meus jogos", style = MaterialTheme.typography.headlineSmall)
+                        Text(if (ready) "Tudo pronto para jogar" else "Conecte o Shizuku para começar",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        item { Button(onClick = { adding = !adding }, Modifier.fillMaxWidth()) { Text(if (adding) "✓ Concluir" else "＋ Adicionar jogo") } }
+        if (!adding && saved.isEmpty()) item {
+            Text("Nenhum jogo ainda. Toque em Adicionar jogo.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         items(installed.filter { adding || it.first in saved }, key = { it.first }) { (pkg, name) ->
             Card(Modifier.fillMaxWidth().clickable(enabled = adding) {
                 store(if (pkg in saved) saved - pkg else saved + pkg)
             }) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, Modifier.weight(1f))
+                    val icon = remember(pkg) {
+                        val bmp = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+                        pm.getApplicationIcon(pkg).apply { setBounds(0, 0, 96, 96) }.draw(android.graphics.Canvas(bmp))
+                        bmp.asImageBitmap()
+                    }
+                    Image(icon, null, Modifier.size(44.dp))
+                    Text(name, Modifier.weight(1f).padding(horizontal = 12.dp))
                     if (adding) Checkbox(checked = pkg in saved, onCheckedChange = null)
                     else Button(onClick = {
                         val game = pm.getLaunchIntentForPackage(pkg)

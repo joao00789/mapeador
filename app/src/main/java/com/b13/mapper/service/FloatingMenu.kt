@@ -31,8 +31,12 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
 
     fun show() {
         if (bubble != null) return
-        val b = button("B13") { if (root == null) open() }
-        wm.addView(b, params(20, 120))
+        val b = ImageView(ctx).apply {
+            setImageResource(com.b13.mapper.R.drawable.dog)
+            contentDescription = "Menu DOG MAUSE PRO"
+            setOnClickListener { if (root == null) open() }
+        }
+        wm.addView(b, params(20, 120).apply { width = 110; height = 110 })
         bubble = b
     }
 
@@ -56,15 +60,29 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
         it.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
     }
 
+    private fun card(color: Int) = GradientDrawable().apply {
+        cornerRadius = 28f
+        setColor(color)
+        setStroke(2, Color.rgb(55, 65, 81))
+    }
+
+    /** Título de seção do painel lateral. */
+    private fun section(box: LinearLayout, title: String) = box.addView(TextView(ctx).apply {
+        text = title
+        textSize = 13f
+        setTextColor(Color.rgb(156, 163, 175))
+        setPadding(4, 28, 4, 10)
+    })
+
     private fun button(text: String, click: () -> Unit) = Button(ctx).apply {
         this.text = text
         isAllCaps = false
-        setTextColor(Color.rgb(20, 22, 43))
-        setBackgroundColor(Color.rgb(255, 200, 61))
+        setTextColor(Color.rgb(229, 231, 235))
+        background = card(Color.rgb(59, 130, 166))
         setOnClickListener { click() }
     }
 
-    /** Deslizante para sensi X (0), sensi Y (1) e aceleração (2). */
+    /** Espera o próximo botão do mouse ou do teclado. Cancelar é pelo toque do dedo. */
     private fun slider(box: LinearLayout, name: String, i: Int, max: Float) {
         val label = TextView(ctx).apply { setTextColor(Color.WHITE) }
         fun refresh() { label.text = "$name: %.2f".format(fps[i]) }
@@ -85,7 +103,6 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
         })
     }
 
-    /** Espera o próximo botão do mouse ou do teclado. Cancelar é pelo toque do dedo. */
     private fun capture(done: (String) -> Unit) {
         val layer = root ?: return
         stopCapture()
@@ -138,36 +155,39 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 16, 24, 16)
         }
-        box.addView(button("Adicionar tecla") {
+        section(box, "⌨  CONTROLES")
+        box.addView(button("＋ Adicionar tecla") {
             clearActions()
             closeConfig()
             capture { k -> Tap(k, 0.5f, 0.5f).also { taps.add(it); marker(it); select(it) } }
         })
-        box.addView(button("Adicionar joystick WASD") {
+        box.addView(button("✥ Joystick WASD") {
             if (taps.none { it.key == "WASD" }) {
                 Tap("WASD", 0.18f, 0.7f, (0.3f * size.second).toInt(), listOf("W", "S", "A", "D"))
                     .also { taps.add(it); marker(it); select(it) }
             }
         })
+        section(box, "◎  VISÃO FPS")
         lateinit var fpsKey: Button
         fpsKey = button("Tecla FPS: $toggle") {
             capture { toggle = it; fpsKey.text = "Tecla FPS: $it" }
         }
         box.addView(fpsKey)
-        slider(box, "Sensi X", 0, 5f)
-        slider(box, "Sensi Y", 1, 5f)
+        slider(box, "Sensi X", 0, 3f)
+        slider(box, "Sensi Y", 1, 3f)
         slider(box, "Aceleração", 2, 3f)
         val panel = ScrollView(ctx).apply {
-            setBackgroundColor(Color.argb(235, 33, 37, 69))
+            background = card(Color.rgb(31, 41, 55))
             addView(box)
         }
         val side = FrameLayout.LayoutParams(size.first / 4, -1, Gravity.START)
-        box.addView(button("Mudar painel de lado") {
+        section(box, "☰  PAINEL")
+        box.addView(button("⇆ Mudar de lado") {
             side.gravity = if (side.gravity == Gravity.START) Gravity.END else Gravity.START
             panel.layoutParams = side
         })
-        box.addView(button("Salvar e fechar") { save() })
-        box.addView(button("Sair sem salvar") { close() })
+        box.addView(button("✓ Salvar e fechar") { save() })
+        box.addView(button("✕ Sair sem salvar") { close() })
         taps.forEach { marker(it) }
         layer.addView(panel, side)
         wm.addView(layer, params(0, 0).apply { width = size.first; height = size.second })
@@ -228,14 +248,14 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 24, 32, 24)
             isClickable = true
-            setBackgroundColor(Color.rgb(33, 37, 69))
+            background = card(Color.rgb(31, 41, 55))
         }
         val title = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 16f }
         box.addView(title)
         if (t.key == "MIRA") {
             title.text = "Visão FPS"
-            slider(box, "Sensi X", 0, 5f)
-            slider(box, "Sensi Y", 1, 5f)
+            slider(box, "Sensi X", 0, 3f)
+            slider(box, "Sensi Y", 1, 3f)
             slider(box, "Aceleração", 2, 3f)
         } else {
             title.text = "${t.key} · tamanho ${t.size}"
@@ -278,8 +298,8 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.argb(150, 33, 37, 69))
-                setStroke(4, Color.rgb(255, 200, 61))
+                setColor(Color.argb(150, 31, 41, 55))
+                setStroke(4, Color.rgb(59, 130, 166))
             }
         }
         v.setOnTouchListener { _, e ->
@@ -337,7 +357,7 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
         val lines = taps.map {
             when (it.key) {
                 "WASD" -> "STICK ${it.extra.joinToString(" ")} ${it.x} ${it.y} ${(it.size / 2f / size.second).coerceIn(0.01f, 1f)}"
-                "MIRA" -> "LOOK ${it.x} ${it.y} ${it.extra.joinToString(" ")}"
+                "MIRA" -> "LOOK ${it.x} ${it.y} ${it.extra[0]} 1.0"
                 else -> "TAP ${it.key} ${it.x} ${it.y} #size=${it.size}"
             }
         }

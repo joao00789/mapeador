@@ -1,5 +1,12 @@
 package com.b13.mapper.ui
 
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CutCornerShape
@@ -49,21 +56,22 @@ import com.b13.mapper.shizuku.ShizukuManager
 import com.b13.mapper.shizuku.ShizukuState
 import java.util.Locale
 
-private val Ambar = Color(0xFFFFC83D)
-private val Noite = Color(0xFF14162B)
-private val Painel = Color(0xFF212545)
-private val Nevoa = Color(0xFFEDEEFA)
+private val Ambar = Color(0xFF3B82A6)
+private val Noite = Color(0xFF111827)
+private val Painel = Color(0xFF1F2937)
+private val Nevoa = Color(0xFFE5E7EB)
 private val Green = Color(0xFF4FD1A5)
 private val Red = Color(0xFFFF7A7A)
 
 @Composable
 fun B13Theme(content: @Composable () -> Unit) {
     val scheme = darkColorScheme(
-        primary = Ambar, onPrimary = Noite,
+        primary = Ambar, onPrimary = Nevoa,
+        outline = Color(0xFF374151), outlineVariant = Color(0xFF374151),
         secondaryContainer = Painel, onSecondaryContainer = Nevoa,
         background = Noite, onBackground = Nevoa,
         surface = Noite, onSurface = Nevoa,
-        surfaceVariant = Painel, onSurfaceVariant = Nevoa,
+        surfaceVariant = Painel, onSurfaceVariant = Color(0xFF9CA3AF),
         surfaceContainer = Painel, surfaceContainerHighest = Painel
     )
     MaterialTheme(colorScheme = scheme, content = content)
@@ -72,7 +80,7 @@ fun B13Theme(content: @Composable () -> Unit) {
 @Composable
 fun B13App(shizuku: ShizukuManager, scanner: DeviceScanner, test: TestState) {
     var tab by remember { mutableIntStateOf(4) }
-    val titles = listOf("Mapear", "Shizuku", "Dispositivos", "Teste", "Jogos")
+    val titles = listOf("Mapear", "Shizuku", "Dispositivos", "Teste", "Início")
     val connected = shizuku.state == ShizukuState.CONNECTED
 
     LaunchedEffect(tab) { if (tab != 3) test.active = false }
@@ -84,12 +92,7 @@ fun B13App(shizuku: ShizukuManager, scanner: DeviceScanner, test: TestState) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    "B13",
-                    modifier = Modifier.background(Ambar, CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp))
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
-                    fontSize = 22.sp, fontWeight = FontWeight.Black, color = Noite
-                )
+                Text("DOG MAUSE PRO", fontSize = 20.sp, fontWeight = FontWeight.Black, color = Nevoa)
                 // Luz de status sempre visível; tocar abre a tela do Shizuku.
                 Text(
                     if (connected) "● Pronto para jogar" else "● Conectar Shizuku",
@@ -100,17 +103,14 @@ fun B13App(shizuku: ShizukuManager, scanner: DeviceScanner, test: TestState) {
         },
         bottomBar = {
             NavigationBar(containerColor = Painel) {
-                titles.forEachIndexed { i, t ->
+                val icons = listOf(Icons.Filled.Build, Icons.Filled.Lock, Icons.Filled.List,
+                    Icons.Filled.CheckCircle, Icons.Filled.Home)
+                listOf(4, 0, 1, 2, 3).forEach { i ->
                     NavigationBarItem(
                         selected = tab == i,
                         onClick = { tab = i },
-                        icon = {
-                            Box(
-                                Modifier.size(width = 20.dp, height = 5.dp)
-                                    .background(if (tab == i) Noite else Nevoa, CutCornerShape(2.dp))
-                            )
-                        },
-                        label = { Text(t, fontSize = 11.sp) },
+                        icon = { Icon(icons[i], contentDescription = titles[i]) },
+                        label = { Text(titles[i], fontSize = 10.sp, maxLines = 1) },
                         colors = NavigationBarItemDefaults.colors(indicatorColor = Ambar)
                     )
                 }

@@ -504,6 +504,7 @@ void MapperCore::onSyn(int64_t now) {
         const float speed = std::sqrt(relX_ * relX_ + relY_ * relY_);
         const float boost = prof_.lsens * (1.0f + prof_.fpsAccel * std::min(speed, 50.0f) / 50.0f);
         applyLook(relX_ * boost * prof_.fpsX, relY_ * boost * prof_.fpsY, now);
+        lastLookMs_ = now;
     } else {
         const float mag = std::sqrt(relX_ * relX_ + relY_ * relY_);
         const float f = prof_.cursorSens * (1.0f + prof_.cursorAccel * std::min(mag, 50.0f) / 50.0f);
@@ -517,6 +518,14 @@ void MapperCore::onSyn(int64_t now) {
 void MapperCore::tick(int64_t now) {
     std::lock_guard<std::mutex> lock(m_);
     int64_t dt = lastTickMs_ == 0 ? 0 : now - lastTickMs_;
+    // Mouse parado e dedo virtual muito longe do ponto da mira: solta para o
+    // próximo movimento recomeçar do centro, sem a distância ficar acumulando.
+    if (aim_ && !padLooking_ && isActive(kPtrLook) && now - lastLookMs_ > 120 &&
+        (std::fabs(lookX_ - prof_.lcx * w_) > w_ * 0.5f || std::fabs(lookY_ - prof_.lcy * h_) > h_ * 0.5f)) {
+        touchUp(kPtrLook);
+        waitUntil_ = now + 17;
+        pendX_ = pendY_ = 0;
+    }
     lastTickMs_ = now;
     if (dt > 50) dt = 50;
     if (paused_) return;
