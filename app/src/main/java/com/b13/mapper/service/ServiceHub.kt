@@ -15,7 +15,7 @@ object ServiceHub {
         fun onDisconnected()
     }
 
-    private const val SERVICE_VERSION = 3
+    private const val SERVICE_VERSION = 4
 
     @Volatile
     var service: IB13Service? = null

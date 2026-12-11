@@ -3,6 +3,9 @@ package com.b13.mapper.service
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.view.*
@@ -14,7 +17,7 @@ import com.b13.mapper.profile.ScreenSize
 class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
     // key "WASD" = joystick, "MIRA" = ponto da visão FPS; extra guarda o resto da linha.
     private class Tap(var key: String, var x: Float, var y: Float, var size: Int = 110,
-                      val extra: List<String> = emptyList(), var view: Button? = null)
+                      val extra: List<String> = emptyList(), var view: View? = null)
 
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val size = ScreenSize.landscape(ctx)
@@ -41,11 +44,13 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
     }
 
     fun hide() {
+        val editing = root != null
         stopCapture()
         root?.let { wm.removeView(it) }
         root = null
         bubble?.let { wm.removeView(it) }
         bubble = null
+        if (editing) applyProfile(ProfileStore.load(ctx))
     }
 
     private fun params(x: Int, y: Int) = WindowManager.LayoutParams(
@@ -151,47 +156,100 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
         root = layer
         actions.clear()
         config = null
-        val box = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 16, 24, 16)
-        }
-        section(box, "⌨  CONTROLES")
-        box.addView(button("＋ Adicionar tecla") {
-            clearActions()
-            closeConfig()
-            capture { k -> Tap(k, 0.5f, 0.5f).also { taps.add(it); marker(it); select(it) } }
-        })
-        box.addView(button("✥ Joystick WASD") {
-            if (taps.none { it.key == "WASD" }) {
-                Tap("WASD", 0.18f, 0.7f, (0.3f * size.second).toInt(), listOf("W", "S", "A", "D"))
-                    .also { taps.add(it); marker(it); select(it) }
-            }
-        })
-        section(box, "◎  VISÃO FPS")
-        lateinit var fpsKey: Button
-        fpsKey = button("Tecla FPS: $toggle") {
-            capture { toggle = it; fpsKey.text = "Tecla FPS: $it" }
-        }
-        box.addView(fpsKey)
-        slider(box, "Sensi X", 0, 3f)
-        slider(box, "Sensi Y", 1, 3f)
-        slider(box, "Aceleração", 2, 3f)
-        val panel = ScrollView(ctx).apply {
-            background = card(Color.rgb(31, 41, 55))
-            addView(box)
-        }
-        val side = FrameLayout.LayoutParams(size.first / 4, -1, Gravity.START)
-        section(box, "☰  PAINEL")
-        box.addView(button("⇆ Mudar de lado") {
-            side.gravity = if (side.gravity == Gravity.START) Gravity.END else Gravity.START
-            panel.layoutParams = side
-        })
-        box.addView(button("✓ Salvar e fechar") { save() })
-        box.addView(button("✕ Sair sem salvar") { close() })
         taps.forEach { marker(it) }
-        layer.addView(panel, side)
+        val bar = LinearLayout(ctx).apply {
+            setPadding(10, 10, 10, 10)
+            background = card(Color.rgb(31, 41, 55))
+        }
+        bar.addView(button("✕ Sair") { close() })
+        bar.addView(button("＋ Adicionar componente") { components() })
+        bar.addView(button("✓ Salvar") { save() })
+        layer.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         wm.addView(layer, params(0, 0).apply { width = size.first; height = size.second })
         onOpened() // recoloca a seta do mouse por cima do menu
+    }
+
+    private fun components() {
+        val layer = root ?: return
+        clearActions()
+        closeConfig()
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(32, 24, 32, 24)
+            isClickable = true
+            background = card(Color.rgb(17, 24, 39))
+        }
+        section(box, "Escolha o que colocar na tela")
+        val row = LinearLayout(ctx)
+        fun item(icon: String, name: String, add: () -> Unit) {
+            val cell = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(24, 24, 24, 24)
+                background = card(Color.rgb(31, 41, 55))
+                setOnClickListener { closeConfig(); add() }
+            }
+            cell.addView(Mark(Tap(icon, 0f, 0f)), LinearLayout.LayoutParams(120, 120))
+            cell.addView(TextView(ctx).apply { text = name; setTextColor(Color.WHITE); gravity = Gravity.CENTER })
+            row.addView(cell, LinearLayout.LayoutParams(220, -2).apply { setMargins(10, 0, 10, 0) })
+        }
+        fun put(t: Tap) { taps.add(t); marker(t); select(t) }
+        item("●", "Toque") { capture { put(Tap(it, 0.5f, 0.5f)) } }
+        item("WASD", "Joystick") {
+            if (taps.none { it.key == "WASD" }) put(Tap("WASD", 0.2f, 0.65f, (0.4f * size.second).toInt(), listOf("W", "S", "A", "D")))
+        }
+        item("MIRA", "Visão FPS") { taps.firstOrNull { it.key == "MIRA" }?.let { select(it) } }
+        box.addView(row)
+        box.addView(button("Fechar") { closeConfig() })
+        layer.addView(box, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        config = box
+    }
+
+    /** Desenho das keymaps: joystick com setas e alças, mira e botão de toque. */
+    private inner class Mark(val t: Tap) : View(ctx) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(c: Canvas) {
+            val h = width / 2f
+            val dot = width * 0.06f
+            val r = h - dot
+            fun paint(color: Int, stroke: Float = 0f) = p.apply {
+                this.color = color
+                style = if (stroke > 0) Paint.Style.STROKE else Paint.Style.FILL
+                strokeWidth = stroke
+            }
+            val blue = Color.rgb(59, 130, 166)
+            val light = Color.rgb(229, 231, 235)
+            c.drawCircle(h, h, r, paint(Color.argb(120, 17, 24, 39)))
+            c.drawCircle(h, h, r, paint(if (t.key == "WASD") light else blue, 4f))
+            when (t.key) {
+                "WASD" -> {
+                    c.drawCircle(h, h, r * 0.12f, paint(blue, 5f))
+                    for (i in 0..3) {
+                        c.save()
+                        c.rotate(i * 90f, h, h)
+                        val tri = Path().apply {
+                            moveTo(h, h - r * 0.68f); lineTo(h - r * 0.17f, h - r * 0.34f)
+                            lineTo(h + r * 0.17f, h - r * 0.34f); close()
+                        }
+                        c.drawPath(tri, paint(blue, 5f))
+                        c.drawCircle(h, h - r, dot, paint(blue))
+                        c.restore()
+                    }
+                }
+                "MIRA" -> {
+                    c.drawCircle(h, h, r * 0.45f, paint(light, 4f))
+                    c.drawLine(h - r * 0.75f, h, h + r * 0.75f, h, paint(light, 4f))
+                    c.drawLine(h, h - r * 0.75f, h, h + r * 0.75f, paint(light, 4f))
+                }
+                else -> {
+                    c.drawCircle(h, h, r * 0.78f, paint(blue, 2f))
+                    paint(light).textAlign = Paint.Align.CENTER
+                    p.textSize = width * 0.2f
+                    c.drawText(t.key.removePrefix("MOUSE_"), h, h + p.textSize / 3, p)
+                }
+            }
+        }
     }
 
     private fun word(line: String) = line.trim().split(Regex("\\s+"))[0].uppercase()
@@ -254,6 +312,10 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
         box.addView(title)
         if (t.key == "MIRA") {
             title.text = "Visão FPS"
+            box.addView(button("Tecla FPS: $toggle (trocar)") {
+                closeConfig()
+                capture { toggle = it; openConfig(t) }
+            })
             slider(box, "Sensi X", 0, 3f)
             slider(box, "Sensi Y", 1, 3f)
             slider(box, "Aceleração", 2, 3f)
@@ -263,11 +325,11 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
                 closeConfig()
                 capture { k ->
                     t.key = k
-                    t.view?.text = k.removePrefix("MOUSE_")
+                    t.view?.invalidate()
                     openConfig(t)
                 }
             })
-            box.addView(SeekBar(ctx).apply {
+            if (t.key != "WASD") box.addView(SeekBar(ctx).apply {
                 max = 300
                 progress = t.size - 60
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -290,30 +352,28 @@ class FloatingMenu(private val ctx: Context, private val onOpened: () -> Unit) {
 
     /** Círculo arrastável; tocar nele abre o tamanho e a opção de remover. */
     private fun marker(t: Tap) {
-        val v = Button(ctx).apply {
-            text = t.key.removePrefix("MOUSE_")
-            textSize = 10f
-            isAllCaps = false
-            setPadding(0, 0, 0, 0)
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.argb(150, 31, 41, 55))
-                setStroke(4, Color.rgb(59, 130, 166))
-            }
-        }
+        val v = Mark(t)
+        var resizing = false
         v.setOnTouchListener { _, e ->
-            if (e.action == MotionEvent.ACTION_DOWN) { clearActions(); closeConfig() }
-            if (e.action == MotionEvent.ACTION_UP) select(t)
+            val dist = kotlin.math.hypot(e.rawX - t.x * size.first, e.rawY - t.y * size.second)
+            if (e.action == MotionEvent.ACTION_DOWN) {
+                clearActions(); closeConfig()
+                resizing = t.key == "WASD" && dist > t.size * 0.35f // pegou uma bolinha
+            }
             if (e.action == MotionEvent.ACTION_MOVE) {
-                t.x = (e.rawX / size.first).coerceIn(0f, 1f)
-                t.y = (e.rawY / size.second).coerceIn(0f, 1f)
+                if (resizing) {
+                    t.size = (dist * 2).toInt().coerceIn(160, size.second * 9 / 10)
+                } else {
+                    t.x = (e.rawX / size.first).coerceIn(0f, 1f)
+                    t.y = (e.rawY / size.second).coerceIn(0f, 1f)
+                }
                 place(t)
             }
+            if (e.action == MotionEvent.ACTION_UP) select(t)
             true
         }
         t.view = v
-        root?.addView(v, 0) // abaixo do painel
+        root?.addView(v, 0)
         place(t)
     }
 

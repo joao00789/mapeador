@@ -10,7 +10,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
 import com.b13.mapper.R
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,47 +37,69 @@ fun LibraryScreen(ready: Boolean) {
     }
     fun store(s: Set<String>) { saved = s; prefs.edit().putStringSet("apps", s).apply() }
 
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.dog), null, Modifier.size(84.dp))
-                    Column(Modifier.padding(start = 16.dp)) {
-                        Text("Meus jogos", style = MaterialTheme.typography.headlineSmall)
-                        Text(if (ready) "Tudo pronto para jogar" else "Conecte o Shizuku para começar",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    var selected by remember { mutableStateOf<String?>(null) }
+    val games = installed.filter { it.first in saved }
+    val current = games.firstOrNull { it.first == selected } ?: games.firstOrNull()
+    fun has(source: Int) = android.view.InputDevice.getDeviceIds().any { id ->
+        val d = android.view.InputDevice.getDevice(id)
+        d != null && !d.isVirtual && d.supportsSource(source) &&
+            (source != android.view.InputDevice.SOURCE_KEYBOARD || d.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+    }
+
+    @Composable
+    fun appIcon(pkg: String, side: Int) {
+        val icon = remember(pkg) {
+            val bmp = android.graphics.Bitmap.createBitmap(144, 144, android.graphics.Bitmap.Config.ARGB_8888)
+            pm.getApplicationIcon(pkg).apply { setBounds(0, 0, 144, 144) }.draw(android.graphics.Canvas(bmp))
+            bmp.asImageBitmap()
+        }
+        Image(icon, null, Modifier.size(side.dp))
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.dog), null, Modifier.size(40.dp))
+            Button(onClick = { adding = !adding }, Modifier.padding(start = 12.dp)) {
+                Text(if (adding) "✓ Concluído" else "＋ Adicionar jogo")
+            }
+            Spacer(Modifier.weight(1f))
+            Text("Mouse: " + if (has(android.view.InputDevice.SOURCE_MOUSE)) "conectado" else "desconectado")
+            Text("Teclado: " + if (has(android.view.InputDevice.SOURCE_KEYBOARD)) "conectado" else "desconectado",
+                Modifier.padding(start = 16.dp))
+        }
+        if (adding) {
+            LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.weight(1f)) {
+                items(installed, key = { it.first }) { (pkg, name) ->
+                    Column(Modifier.padding(6.dp).clickable { store(if (pkg in saved) saved - pkg else saved + pkg) },
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        appIcon(pkg, 48)
+                        Text((if (pkg in saved) "✓ " else "") + name, maxLines = 1)
                     }
                 }
             }
-        }
-        item { Button(onClick = { adding = !adding }, Modifier.fillMaxWidth()) { Text(if (adding) "✓ Concluir" else "＋ Adicionar jogo") } }
-        if (!adding && saved.isEmpty()) item {
-            Text("Nenhum jogo ainda. Toque em Adicionar jogo.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        items(installed.filter { adding || it.first in saved }, key = { it.first }) { (pkg, name) ->
-            Card(Modifier.fillMaxWidth().clickable(enabled = adding) {
-                store(if (pkg in saved) saved - pkg else saved + pkg)
-            }) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val icon = remember(pkg) {
-                        val bmp = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
-                        pm.getApplicationIcon(pkg).apply { setBounds(0, 0, 96, 96) }.draw(android.graphics.Canvas(bmp))
-                        bmp.asImageBitmap()
-                    }
-                    Image(icon, null, Modifier.size(44.dp))
-                    Text(name, Modifier.weight(1f).padding(horizontal = 12.dp))
-                    if (adding) Checkbox(checked = pkg in saved, onCheckedChange = null)
-                    else Button(onClick = {
-                        val game = pm.getLaunchIntentForPackage(pkg)
-                        if (!ready || !Settings.canDrawOverlays(ctx) || game == null) {
-                            Toast.makeText(ctx, "Conecte o Shizuku e permita a sobreposição (aba Mapear).", Toast.LENGTH_LONG).show()
-                        } else {
-                            ctx.startForegroundService(Intent(ctx, MapperService::class.java))
-                            ctx.startActivity(game)
+        } else {
+            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                items(games, key = { it.first }) { (pkg, name) ->
+                    val on = pkg == current?.first
+                    Card(Modifier.size(if (on) 160.dp else 130.dp, if (on) 180.dp else 150.dp).clickable { selected = pkg }) {
+                        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center) {
+                            appIcon(pkg, if (on) 96 else 72)
+                            Text(name, Modifier.padding(8.dp), maxLines = 1)
                         }
-                    }) { Text("Iniciar") }
+                    }
                 }
             }
+            if (current != null) Button(onClick = {
+                val game = pm.getLaunchIntentForPackage(current.first)
+                if (!ready || !Settings.canDrawOverlays(ctx) || game == null) {
+                    Toast.makeText(ctx, "Conecte o Shizuku e permita a sobreposição (Configurações).", Toast.LENGTH_LONG).show()
+                } else {
+                    ctx.startForegroundService(Intent(ctx, MapperService::class.java).putExtra("pkg", current.first))
+                    ctx.startActivity(game)
+                }
+            }, Modifier.padding(bottom = 8.dp)) { Text("Iniciar jogo · ${current.second}") }
         }
     }
 }

@@ -103,21 +103,24 @@ fun B13App(shizuku: ShizukuManager, scanner: DeviceScanner, test: TestState) {
         },
         bottomBar = {
             NavigationBar(containerColor = Painel) {
-                val icons = listOf(Icons.Filled.Build, Icons.Filled.Lock, Icons.Filled.List,
-                    Icons.Filled.CheckCircle, Icons.Filled.Home)
-                listOf(4, 0, 1, 2, 3).forEach { i ->
+                listOf(Triple(4, "Iniciar jogo", Icons.Filled.Home), Triple(0, "Configurações", Icons.Filled.Build)).forEach { (i, name, icon) ->
                     NavigationBarItem(
-                        selected = tab == i,
+                        selected = if (i == 4) tab == 4 else tab != 4,
                         onClick = { tab = i },
-                        icon = { Icon(icons[i], contentDescription = titles[i]) },
-                        label = { Text(titles[i], fontSize = 10.sp, maxLines = 1) },
+                        icon = { Icon(icon, contentDescription = name) },
+                        label = { Text(name) },
                         colors = NavigationBarItemDefaults.colors(indicatorColor = Ambar)
                     )
                 }
             }
         }
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            if (tab != 4) Row {
+                titles.take(4).forEachIndexed { i, t -> TextButton(onClick = { tab = i }) {
+                    Text(t, color = if (tab == i) Nevoa else Color(0xFF9CA3AF))
+                } }
+            }
             when (tab) {
                 0 -> MapScreen(shizuku)
                 1 -> ShizukuScreen(shizuku)

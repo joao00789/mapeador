@@ -553,6 +553,11 @@ bool MapperCore::needsFastTick() {
 // op: 0 = consulta, 1 = começa a esperar, 2 = cancela
 std::string MapperCore::capture(int op) {
     std::lock_guard<std::mutex> lock(m_);
+    if (op == 3 || op == 4) {  // 3 = pausa (fora do jogo), 4 = retoma
+        if (op == 3) releaseAll();
+        paused_ = op == 3;
+        return "";
+    }
     if (op != 0) {
         capturing_ = op == 1;
         captured_ = 0;

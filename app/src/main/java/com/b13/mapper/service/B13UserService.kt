@@ -77,7 +77,17 @@ class B13UserService : IB13Service.Stub() {
     }
 
     override fun captureKey(op: Int): String =
-        if (MapperNative.loaded) MapperNative.nativeCapture(op) else ""
+        if (op == 5) topPackage() else if (MapperNative.loaded) MapperNative.nativeCapture(op) else ""
+
+    /** Pacote do app em primeiro plano ("" se não der para saber). */
+    private fun topPackage(): String = try {
+        val p = ProcessBuilder("sh", "-c", "dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'").start()
+        val out = p.inputStream.bufferedReader().readText()
+        p.waitFor()
+        Regex(" ([A-Za-z0-9_.]+)/").find(out)?.groupValues?.get(1) ?: ""
+    } catch (_: Throwable) {
+        ""
+    }
 
     override fun isRunning(): Boolean = running
 

@@ -36,6 +36,31 @@ class MapperService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var overlay: CursorOverlay? = null
     private var menu: FloatingMenu? = null
+    @Volatile private var target: String? = null
+    private var watcher: Thread? = null
+
+    /** Bolha, seta e captura do mouse só existem com o jogo escolhido na frente. */
+    private fun watchGame() {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        watcher = Thread {
+            var shown: Boolean? = null
+            while (!Thread.currentThread().isInterrupted) {
+                val top = try { ServiceHub.service?.captureKey(5) ?: "" } catch (_: Throwable) { "" }
+                val inGame = top.isEmpty() || (if (target != null) top == target else top != packageName)
+                val running = try { ServiceHub.service?.isRunning == true } catch (_: Throwable) { false }
+                if (running && inGame != shown) {
+                    shown = inGame
+                    try { ServiceHub.service?.captureKey(if (inGame) 4 else 3) } catch (_: Throwable) {}
+                    main.post {
+                        if (menu != null) {
+                            if (inGame) { overlay?.show(); menu?.show() } else { menu?.hide(); overlay?.hide() }
+                        }
+                    }
+                }
+                try { Thread.sleep(800) } catch (_: InterruptedException) { break }
+            }
+        }.also { it.start() }
+    }
     private var active = false
     private var retries = 0
 
@@ -67,7 +92,10 @@ class MapperService : Service() {
                 stopMapping()
                 stopSelf()
             }
-            else -> startMapping()
+            else -> {
+                target = intent?.getStringExtra("pkg") ?: target
+                startMapping()
+            }
         }
         return START_NOT_STICKY
     }
@@ -97,8 +125,10 @@ class MapperService : Service() {
         MapperState.paused = false
 
         try {
-            overlay = CursorOverlay(this).also { it.show() }
-            menu = FloatingMenu(this) { overlay?.hide(); overlay?.show() }.also { it.show() }
+            overlay = CursorOverlay(this)
+            menu = FloatingMenu(this) { overlay?.hide(); overlay?.show() }
+            watcher?.interrupt()
+            watchGame()
         } catch (t: Throwable) {
             return fail("Não foi possível criar o cursor na tela: ${t.message}")
         }
@@ -153,6 +183,8 @@ class MapperService : Service() {
                 ServiceHub.unbind()
             }.start()
         }
+        watcher?.interrupt()
+        watcher = null
         menu?.hide()
         menu = null
         overlay?.hide()
