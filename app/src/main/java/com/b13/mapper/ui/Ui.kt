@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import com.b13.mapper.service.MapperState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -56,29 +57,32 @@ import com.b13.mapper.devices.PhysicalDevice
 import com.b13.mapper.engine.NativeEngine
 import com.b13.mapper.input.TestState
 import android.content.Context
+import android.content.Intent
 import com.b13.mapper.profile.ProfileStore
 import com.b13.mapper.profile.ScreenSize
 import com.b13.mapper.service.ServiceHub
 import com.b13.mapper.shizuku.ShizukuManager
 import com.b13.mapper.shizuku.ShizukuState
+import com.b13.mapper.R
 import java.util.Locale
 
 private val Ambar = Color(0xFF3B82A6)
-private val Noite = Color(0xFF111827)
-private val Painel = Color(0xFF1F2937)
-private val Nevoa = Color(0xFFE5E7EB)
+private val Noite = Color(0xFFDADCFB)
+private val Painel = Color(0xFF4A4FAC)
+private val Nevoa = Color(0xFF20212C)
 private val Green = Color(0xFF4FD1A5)
-private val Red = Color(0xFFFF7A7A)
+private val Red = Color(0xFFCE7184)
+private val Azul = Color(0xFF6267E8)
 
 @Composable
 fun B13Theme(content: @Composable () -> Unit) {
     val scheme = darkColorScheme(
-        primary = Ambar, onPrimary = Nevoa,
-        outline = Color(0xFF374151), outlineVariant = Color(0xFF374151),
-        secondaryContainer = Painel, onSecondaryContainer = Nevoa,
+        primary = Azul, onPrimary = Color.White,
+        outline = Color(0xFF6B70BC), outlineVariant = Color(0xFF6B70BC),
+        secondaryContainer = Painel, onSecondaryContainer = Color.White,
         background = Noite, onBackground = Nevoa,
         surface = Noite, onSurface = Nevoa,
-        surfaceVariant = Painel, onSurfaceVariant = Color(0xFF9CA3AF),
+        surfaceVariant = Color(0xFFC4C7E3), onSurfaceVariant = Color(0xFF41435C),
         surfaceContainer = Painel, surfaceContainerHighest = Painel
     )
     MaterialTheme(colorScheme = scheme, content = content)
@@ -86,56 +90,47 @@ fun B13Theme(content: @Composable () -> Unit) {
 
 @Composable
 fun B13App(shizuku: ShizukuManager, scanner: DeviceScanner, test: TestState) {
-    var tab by remember { mutableIntStateOf(4) }
-    val titles = listOf("Mapear", "Shizuku", "Dispositivos", "Teste", "Início")
+    var tab by remember { mutableIntStateOf(0) }
     val connected = shizuku.state == ShizukuState.CONNECTED
 
     LaunchedEffect(tab) { if (tab != 3) test.active = false }
 
     Scaffold(
-        topBar = {
-            Row(
-                Modifier.statusBarsPadding().fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("DOG MAUSE PRO", fontSize = 20.sp, fontWeight = FontWeight.Black, color = Nevoa)
-                // Luz de status sempre visível; tocar abre a tela do Shizuku.
-                Text(
-                    if (connected) "● Pronto para jogar" else "● Conectar Shizuku",
-                    modifier = Modifier.clickable { tab = 1 }.padding(8.dp),
-                    color = if (connected) Green else Red
-                )
-            }
-        },
         bottomBar = {
             NavigationBar(containerColor = Painel) {
-                listOf(Triple(4, "Iniciar jogo", Icons.Filled.Home), Triple(0, "Configurações", Icons.Filled.Build)).forEach { (i, name, icon) ->
+                val entries = listOf(
+                    Triple(0, "Iniciar jogo", R.drawable.nav_gamepad),
+                    Triple(1, "Conta", R.drawable.nav_account),
+                    Triple(2, "Loteria", R.drawable.nav_keyboard),
+                    Triple(3, "Configurações", R.drawable.nav_settings)
+                )
+                entries.forEach { (i, name, icon) ->
                     NavigationBarItem(
-                        selected = if (i == 4) tab == 4 else tab != 4,
+                        selected = tab == i,
                         onClick = { tab = i },
-                        icon = { Icon(icon, contentDescription = name) },
+                        icon = { androidx.compose.foundation.Image(
+                            painterResource(icon), name, Modifier.size(24.dp)
+                        ) },
                         label = { Text(name) },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = Ambar)
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Color.White,
+                            selectedTextColor = Color.White,
+                            unselectedIconColor = Color.White,
+                            unselectedTextColor = Color.White.copy(alpha = .8f),
+                            indicatorColor = Azul
+                        )
                     )
                 }
             }
         }
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
-            if (tab != 4) Row {
-                listOf(0 to "Mapear", 5 to "Mouse", 1 to "Shizuku", 2 to "Dispositivos", 3 to "Teste")
-                    .forEach { (i, t) -> TextButton(onClick = { tab = i }) {
-                        Text(t, color = if (tab == i) Nevoa else Color(0xFF9CA3AF))
-                    } }
-            }
+        Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> MapScreen(shizuku)
-                1 -> ShizukuScreen(shizuku)
-                2 -> DevicesScreen(scanner, shizuku, onTest = { tab = 3 })
-                3 -> TestScreen(test)
-                5 -> MouseScreen()
-                else -> LibraryScreen(connected)
+                0 -> LibraryScreen(connected, onActivation = { tab = 4 })
+                1 -> SimpleInfoScreen("Conta", "A área da conta aparecerá aqui.")
+                2 -> SimpleInfoScreen("Loteria", "A área de loteria aparecerá aqui.")
+                3 -> SettingsScreen(shizuku, onShizuku = { tab = 4 })
+                else -> ShizukuScreen(shizuku, onClose = { tab = 0 })
             }
         }
     }
@@ -144,7 +139,7 @@ fun B13App(shizuku: ShizukuManager, scanner: DeviceScanner, test: TestState) {
 // ───────────────────────── Shizuku ─────────────────────────
 
 @Composable
-private fun ShizukuScreen(shizuku: ShizukuManager) {
+private fun ShizukuScreen(shizuku: ShizukuManager, onClose: () -> Unit) {
     val state = shizuku.state
     val connected = state == ShizukuState.CONNECTED
 
@@ -153,6 +148,11 @@ private fun ShizukuScreen(shizuku: ShizukuManager) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Shizuku", fontSize = 24.sp, fontWeight = FontWeight.Black)
+                TextButton(onClick = onClose) { Text("Fechar") }
+            }
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -226,6 +226,104 @@ private fun stateDescription(state: ShizukuState) = when (state) {
     ShizukuState.UNSUPPORTED_VERSION -> "A versão do Shizuku é antiga demais. Atualize o app Shizuku."
     ShizukuState.NO_PERMISSION -> "Serviço ativo. Falta autorizar o B13 MAPPER PRO. Toque em CONECTAR SHIZUKU."
     ShizukuState.CONNECTED -> "Serviço ativo e autorizado."
+}
+
+@Composable
+private fun SettingsScreen(shizuku: ShizukuManager, onShizuku: () -> Unit) {
+    val context = LocalContext.current
+    var help by remember { mutableStateOf<String?>(null) }
+    var resetConfirm by remember { mutableStateOf(false) }
+    val version = remember {
+        try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "—" }
+        catch (_: Exception) { "—" }
+    }
+    LazyColumn(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text("Configurações", fontSize = 25.sp, fontWeight = FontWeight.Black) }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Forma de ativação", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    ActivationRow("Via Shizuku", "Conectar o serviço Shizuku", onShizuku)
+                    ActivationRow("Via computador com fio", "Ativação ADB por USB", { help = "Conecte o celular ao computador por USB, habilite a depuração USB nas opções do desenvolvedor e inicie o serviço Shizuku usando as instruções do próprio Shizuku." })
+                    ActivationRow("Ativação sem fio", "Depuração sem fio", { help = "Na mesma rede Wi-Fi, habilite Depuração sem fio nas opções do desenvolvedor e siga o pareamento e início do serviço no aplicativo Shizuku." })
+                    ActivationRow("Via root", "Iniciar Shizuku com acesso root", { help = "Abra o Shizuku e escolha iniciar pelo root. O aparelho precisa ter acesso root configurado." })
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Gerenciamento de permissões", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Sobreposição: ${if (android.provider.Settings.canDrawOverlays(context)) "permitida" else "não permitida"}")
+                    OutlinedButton(onClick = {
+                        context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:${context.packageName}")))
+                    }) { Text("Permissão de sobreposição") }
+                    OutlinedButton(onClick = {
+                        val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package", context.packageName, null))
+                        context.startActivity(intent)
+                    }) { Text("Abrir permissões do app") }
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Versão", fontWeight = FontWeight.Bold)
+                    Text(version)
+                    OutlinedButton(onClick = { resetConfirm = true }) { Text("Redefinir configurações") }
+                }
+            }
+        }
+    }
+    help?.let { message ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { help = null },
+            title = { Text("Ativação") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { help = null }) { Text("Entendi") } }
+        )
+    }
+    if (resetConfirm) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { resetConfirm = false },
+            title = { Text("Redefinir configurações?") },
+            text = { Text("Os jogos adicionados e as preferências locais serão redefinidos, incluindo o perfil de mapeamento.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    context.getSharedPreferences("library", Context.MODE_PRIVATE).edit().clear().apply()
+                    context.getSharedPreferences("dog_mouse", Context.MODE_PRIVATE).edit().clear().apply()
+                    ProfileStore.save(context, ProfileStore.DEFAULT)
+                    resetConfirm = false
+                }) { Text("Redefinir") }
+            },
+            dismissButton = { TextButton(onClick = { resetConfirm = false }) { Text("Cancelar") } }
+        )
+    }
+}
+
+@Composable
+private fun ActivationRow(title: String, subtitle: String, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Column {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, fontSize = 12.sp, color = Color(0xFF41435C))
+            }
+            Text("›", fontSize = 24.sp, color = Azul)
+        }
+    }
+}
+
+@Composable
+private fun SimpleInfoScreen(title: String, message: String) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(title, fontSize = 25.sp, fontWeight = FontWeight.Black)
+        Text(message)
+    }
 }
 
 // ───────────────────────── Dispositivos ─────────────────────────
