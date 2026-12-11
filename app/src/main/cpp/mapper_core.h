@@ -94,7 +94,10 @@ private:
     void zeroInputs();
     void keyInternal(int code, bool down, int64_t now);
     void updateStick();
-    void applyLook(float dx, float dy);
+    void applyLook(float dx, float dy, int64_t now);
+    float pendX_ = 0, pendY_ = 0;
+    int64_t waitUntil_ = 0;
+    bool padLooking_ = false;
     void toggleAim();
     void togglePause();
 

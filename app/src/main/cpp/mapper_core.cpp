@@ -236,6 +236,8 @@ void MapperCore::zeroInputs() {
     trigL_ = trigR_ = false;
     hatX_ = hatY_ = 0;
     relX_ = relY_ = 0;
+    pendX_ = pendY_ = 0;
+    padLooking_ = false;
 }
 
 void MapperCore::setScreen(int w, int h) {
@@ -281,6 +283,7 @@ void MapperCore::toggleAim() {
         it = isMouseButton(*it) ? keys_.erase(it) : std::next(it);
     }
     relX_ = relY_ = 0;
+    pendX_ = pendY_ = 0;
     aim_ = !aim_;
 }
 
@@ -310,44 +313,45 @@ void MapperCore::updateStick() {
     touchMove(kPtrStick, cx + vx * r, cy + vy * r);
 }
 
-void MapperCore::applyLook(float dx, float dy) {
+void MapperCore::applyLook(float dx, float dy, int64_t now) {
     if (!prof_.hasLook) return;
+    // Espera entre soltar/tocar/arrastar, para o jogo enxergar cada etapa em um quadro separado.
+    constexpr int64_t kFrameMs = 17;
     const float cx0 = prof_.lcx * w_;
     const float cy0 = prof_.lcy * h_;
     const float R = prof_.lr * h_;
+
+    pendX_ += dx;
+    pendY_ += dy;
+    if (now < waitUntil_) return;
+
     if (!isActive(kPtrLook)) {
         lookX_ = cx0;
         lookY_ = cy0;
         touchDown(kPtrLook, cx0, cy0);
-    }
-    const float nx = lookX_ + dx;
-    const float ny = lookY_ + dy;
-    const float ox = nx - cx0;
-    const float oy = ny - cy0;
-    const float d = std::sqrt(ox * ox + oy * oy);
-    if (d <= R) {
-        lookX_ = nx;
-        lookY_ = ny;
-        touchMove(kPtrLook, nx, ny);
+        waitUntil_ = now + kFrameMs;
         return;
     }
-    // Saiu da área: leva o dedo até a borda, solta, recoloca no centro e
-    // continua com o que sobrou do movimento.
-    const float k = R / d;
-    touchMove(kPtrLook, cx0 + ox * k, cy0 + oy * k);
-    touchUp(kPtrLook);
-    touchDown(kPtrLook, cx0, cy0);
-    float rx = ox * (1.0f - k);
-    float ry = oy * (1.0f - k);
-    const float rd = std::sqrt(rx * rx + ry * ry);
-    const float lim = R * 0.9f;
-    if (rd > lim) {
-        rx *= lim / rd;
-        ry *= lim / rd;
-    }
-    lookX_ = cx0 + rx;
-    lookY_ = cy0 + ry;
+
+    // Área retangular, bem maior que o antigo círculo e sempre dentro da tela.
+    const float minX = std::max(cx0 - R * 2.0f, 1.0f);
+    const float maxX = std::min(cx0 + R * 2.0f, w_ - 2.0f);
+    const float minY = std::max(cy0 - R * 1.5f, 1.0f);
+    const float maxY = std::min(cy0 + R * 1.5f, h_ - 2.0f);
+
+    const float nx = lookX_ + pendX_;
+    const float ny = lookY_ + pendY_;
+    lookX_ = std::clamp(nx, minX, std::max(minX, maxX));
+    lookY_ = std::clamp(ny, minY, std::max(minY, maxY));
+    // O que passou da borda fica guardado para depois de recentralizar.
+    pendX_ = std::clamp(nx - lookX_, -R, R);
+    pendY_ = std::clamp(ny - lookY_, -R, R);
     touchMove(kPtrLook, lookX_, lookY_);
+
+    if (pendX_ != 0.0f || pendY_ != 0.0f) {
+        touchUp(kPtrLook);
+        waitUntil_ = now + kFrameMs;
+    }
 }
 
 void MapperCore::keyInternal(int code, bool down, int64_t) {
@@ -482,8 +486,7 @@ void MapperCore::onSyn(int64_t now) {
         return;
     }
     if (aim_) {
-        applyLook(relX_ * prof_.lsens, relY_ * prof_.lsens);
-        lastLookMs_ = now;
+        applyLook(relX_ * prof_.lsens, relY_ * prof_.lsens, now);
     } else {
         const float mag = std::sqrt(relX_ * relX_ + relY_ * relY_);
         const float f = prof_.cursorSens * (1.0f + prof_.cursorAccel * std::min(mag, 50.0f) / 50.0f);
@@ -503,15 +506,22 @@ void MapperCore::tick(int64_t now) {
     const bool padLook = padRX_ != 0.0f || padRY_ != 0.0f;
     if (padLook && dt > 0) {
         const float sp = prof_.padLookSpeed * static_cast<float>(dt) / 1000.0f;
-        applyLook(padRX_ * sp, padRY_ * sp);
+        applyLook(padRX_ * sp, padRY_ * sp, now);
         lastLookMs_ = now;
+        padLooking_ = true;
+    } else if (aim_ && (pendX_ != 0.0f || pendY_ != 0.0f)) {
+        applyLook(0.0f, 0.0f, now);
     }
-    if (!padLook && isActive(kPtrLook) && now - lastLookMs_ > 250) touchUp(kPtrLook);
+    if (!padLook && padLooking_ && now - lastLookMs_ > 250) {
+        touchUp(kPtrLook);
+        padLooking_ = false;
+        pendX_ = pendY_ = 0;
+    }
 }
 
 bool MapperCore::needsFastTick() {
     std::lock_guard<std::mutex> lock(m_);
-    return padRX_ != 0.0f || padRY_ != 0.0f || isActive(kPtrLook);
+    return padRX_ != 0.0f || padRY_ != 0.0f || padLooking_ || pendX_ != 0.0f || pendY_ != 0.0f;
 }
 
 MapperCore::State MapperCore::state() {
