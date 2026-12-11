@@ -1,0 +1,527 @@
+#include "mapper_core.h"
+
+#include <linux/input.h>
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <iterator>
+#include <sstream>
+
+#include "engine.h"
+
+namespace b13 {
+
+namespace {
+
+constexpr int kPtrStick = 0;
+constexpr int kPtrLook = 1;
+constexpr int kPtrCursor = 2;
+constexpr int kPtrTap0 = 3;
+constexpr size_t kMaxTaps = 24;
+
+bool isMouseButton(int c) { return c >= BTN_MOUSE && c <= BTN_TASK; }
+
+struct KeyName {
+    const char* name;
+    int code;
+};
+
+#define K(n) {#n, KEY_##n}
+const KeyName kKeys[] = {
+    K(A), K(B), K(C), K(D), K(E), K(F), K(G), K(H), K(I), K(J), K(K), K(L), K(M),
+    K(N), K(O), K(P), K(Q), K(R), K(S), K(T), K(U), K(V), K(W), K(X), K(Y), K(Z),
+    {"0", KEY_0}, {"1", KEY_1}, {"2", KEY_2}, {"3", KEY_3}, {"4", KEY_4},
+    {"5", KEY_5}, {"6", KEY_6}, {"7", KEY_7}, {"8", KEY_8}, {"9", KEY_9},
+    K(F1), K(F2), K(F3), K(F4), K(F5), K(F6), K(F7), K(F8), K(F9), K(F10), K(F11), K(F12),
+    K(SPACE), K(ENTER), K(ESC), K(TAB), K(BACKSPACE), K(CAPSLOCK),
+    K(MINUS), K(EQUAL), K(COMMA), K(DOT), K(SLASH), K(GRAVE), K(SEMICOLON), K(APOSTROPHE),
+    K(UP), K(DOWN), K(LEFT), K(RIGHT),
+    {"LSHIFT", KEY_LEFTSHIFT}, {"RSHIFT", KEY_RIGHTSHIFT},
+    {"LCTRL", KEY_LEFTCTRL}, {"RCTRL", KEY_RIGHTCTRL},
+    {"LALT", KEY_LEFTALT}, {"RALT", KEY_RIGHTALT},
+    {"MOUSE_LEFT", BTN_LEFT}, {"MOUSE_RIGHT", BTN_RIGHT}, {"MOUSE_MIDDLE", BTN_MIDDLE},
+    {"MOUSE_SIDE", BTN_SIDE}, {"MOUSE_EXTRA", BTN_EXTRA},
+    {"PAD_A", BTN_SOUTH}, {"PAD_B", BTN_EAST}, {"PAD_X", BTN_NORTH}, {"PAD_Y", BTN_WEST},
+    {"PAD_L1", BTN_TL}, {"PAD_R1", BTN_TR}, {"PAD_L2", BTN_TL2}, {"PAD_R2", BTN_TR2},
+    {"PAD_SELECT", BTN_SELECT}, {"PAD_START", BTN_START}, {"PAD_MODE", BTN_MODE},
+    {"PAD_THUMBL", BTN_THUMBL}, {"PAD_THUMBR", BTN_THUMBR},
+    {"PAD_UP", BTN_DPAD_UP}, {"PAD_DOWN", BTN_DPAD_DOWN},
+    {"PAD_LEFT", BTN_DPAD_LEFT}, {"PAD_RIGHT", BTN_DPAD_RIGHT},
+};
+#undef K
+
+bool lookupKey(const std::string& tok, int& code) {
+    std::string u = tok;
+    for (auto& c : u) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    for (const auto& k : kKeys) {
+        if (u == k.name) {
+            code = k.code;
+            return true;
+        }
+    }
+    char* end = nullptr;
+    long v = std::strtol(tok.c_str(), &end, 0);
+    if (end != tok.c_str() && *end == '\0' && v > 0 && v < 0x300) {
+        code = static_cast<int>(v);
+        return true;
+    }
+    return false;
+}
+
+bool parseFloat(const std::string& s, float& out) {
+    char* end = nullptr;
+    out = std::strtof(s.c_str(), &end);
+    return end != s.c_str() && *end == '\0' && std::isfinite(out);
+}
+
+}  // namespace
+
+// ───────────────────────── ActionQueue ─────────────────────────
+
+void ActionQueue::push(const TouchAction& a) {
+    std::lock_guard<std::mutex> lock(m_);
+    if (a.type == kMove) {
+        for (auto it = q_.rbegin(); it != q_.rend(); ++it) {
+            if (it->pointer == a.pointer) {
+                if (it->type == kMove) {
+                    it->x = a.x;
+                    it->y = a.y;
+                    return;
+                }
+                break;
+            }
+        }
+    }
+    q_.push_back(a);
+    cv_.notify_one();
+}
+
+int ActionQueue::waitPop(TouchAction* out, int max, int timeoutMs) {
+    std::unique_lock<std::mutex> lock(m_);
+    if (q_.empty() && timeoutMs > 0) {
+        cv_.wait_for(lock, std::chrono::milliseconds(timeoutMs), [this] { return !q_.empty(); });
+    }
+    int n = 0;
+    while (n < max && !q_.empty()) {
+        out[n++] = q_.front();
+        q_.pop_front();
+    }
+    return n;
+}
+
+// ───────────────────────── Perfil ─────────────────────────
+
+bool parseProfile(const std::string& text, Profile& p, std::string& err) {
+    p = Profile();
+    std::istringstream in(text);
+    std::string line;
+    int n = 0;
+    auto fail = [&](const std::string& m) {
+        err = "linha " + std::to_string(n) + ": " + m;
+        return false;
+    };
+    auto unit = [](float v) { return v >= 0.0f && v <= 1.0f; };
+
+    while (std::getline(in, line)) {
+        ++n;
+        auto hash = line.find('#');
+        if (hash != std::string::npos) line.erase(hash);
+        std::istringstream ls(line);
+        std::vector<std::string> t;
+        std::string w;
+        while (ls >> w) t.push_back(w);
+        if (t.empty()) continue;
+
+        std::string cmd = t[0];
+        for (auto& c : cmd) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+
+        if (cmd == "STICK") {
+            if (t.size() != 8) return fail("STICK precisa de: cima baixo esquerda direita cx cy raio");
+            int* keys[4] = {&p.up, &p.down, &p.left, &p.right};
+            for (int i = 0; i < 4; ++i) {
+                if (!lookupKey(t[1 + i], *keys[i])) return fail("tecla desconhecida '" + t[1 + i] + "'");
+            }
+            if (!parseFloat(t[5], p.scx) || !parseFloat(t[6], p.scy) || !parseFloat(t[7], p.sr))
+                return fail("números inválidos em STICK");
+            if (!unit(p.scx) || !unit(p.scy)) return fail("cx e cy devem estar entre 0 e 1");
+            if (p.sr < 0.01f || p.sr > 1.0f) return fail("raio deve estar entre 0.01 e 1");
+            p.hasStick = true;
+        } else if (cmd == "LOOK") {
+            if (t.size() != 5) return fail("LOOK precisa de: cx cy raio sensibilidade");
+            if (!parseFloat(t[1], p.lcx) || !parseFloat(t[2], p.lcy) || !parseFloat(t[3], p.lr) ||
+                !parseFloat(t[4], p.lsens))
+                return fail("números inválidos em LOOK");
+            if (!unit(p.lcx) || !unit(p.lcy)) return fail("cx e cy devem estar entre 0 e 1");
+            if (p.lr < 0.02f || p.lr > 1.0f) return fail("raio deve estar entre 0.02 e 1");
+            if (p.lsens <= 0.0f || p.lsens > 20.0f) return fail("sensibilidade deve estar entre 0 e 20");
+            p.hasLook = true;
+        } else if (cmd == "CURSOR") {
+            if (t.size() != 3) return fail("CURSOR precisa de: sensibilidade aceleração");
+            if (!parseFloat(t[1], p.cursorSens) || !parseFloat(t[2], p.cursorAccel))
+                return fail("números inválidos em CURSOR");
+            if (p.cursorSens <= 0.0f || p.cursorSens > 20.0f) return fail("sensibilidade deve estar entre 0 e 20");
+            if (p.cursorAccel < 0.0f || p.cursorAccel > 10.0f) return fail("aceleração deve estar entre 0 e 10");
+        } else if (cmd == "TOGGLE" || cmd == "PAUSE") {
+            if (t.size() != 2) return fail(cmd + " precisa de uma tecla");
+            int code = 0;
+            if (!lookupKey(t[1], code)) return fail("tecla desconhecida '" + t[1] + "'");
+            (cmd == "TOGGLE" ? p.toggleKey : p.pauseKey) = code;
+        } else if (cmd == "PAD") {
+            if (t.size() != 3) return fail("PAD precisa de: zona_morta velocidade_da_mira");
+            if (!parseFloat(t[1], p.padDead) || !parseFloat(t[2], p.padLookSpeed))
+                return fail("números inválidos em PAD");
+            if (p.padDead < 0.0f || p.padDead > 0.9f) return fail("zona morta deve estar entre 0 e 0.9");
+            if (p.padLookSpeed <= 0.0f || p.padLookSpeed > 10000.0f) return fail("velocidade inválida");
+        } else if (cmd == "TAP") {
+            if (t.size() != 4) return fail("TAP precisa de: tecla x y");
+            TapBinding b{};
+            if (!lookupKey(t[1], b.code)) return fail("tecla desconhecida '" + t[1] + "'");
+            if (!parseFloat(t[2], b.x) || !parseFloat(t[3], b.y)) return fail("números inválidos em TAP");
+            if (!unit(b.x) || !unit(b.y)) return fail("x e y devem estar entre 0 e 1");
+            if (p.taps.size() >= kMaxTaps) return fail("máximo de 24 comandos TAP");
+            p.taps.push_back(b);
+        } else {
+            return fail("comando desconhecido '" + t[0] + "'");
+        }
+    }
+    if (p.toggleKey == p.pauseKey) {
+        n = 0;
+        err = "TOGGLE e PAUSE não podem usar a mesma tecla";
+        return false;
+    }
+    err.clear();
+    return true;
+}
+
+// ───────────────────────── Núcleo ─────────────────────────
+
+void MapperCore::touchDown(int id, float x, float y) {
+    if (isActive(id)) {
+        touchMove(id, x, y);
+        return;
+    }
+    pos_[id] = {x, y};
+    q_.push({kDown, id, x, y});
+}
+
+void MapperCore::touchMove(int id, float x, float y) {
+    auto it = pos_.find(id);
+    if (it == pos_.end()) return;
+    if (it->second.first == x && it->second.second == y) return;
+    it->second = {x, y};
+    q_.push({kMove, id, x, y});
+}
+
+void MapperCore::touchUp(int id) {
+    auto it = pos_.find(id);
+    if (it == pos_.end()) return;
+    q_.push({kUp, id, it->second.first, it->second.second});
+    pos_.erase(it);
+}
+
+void MapperCore::releaseAll() {
+    std::vector<int> ids;
+    for (const auto& kv : pos_) ids.push_back(kv.first);
+    for (int id : ids) touchUp(id);
+}
+
+void MapperCore::zeroInputs() {
+    keys_.clear();
+    dirMask_ = 0;
+    padLX_ = padLY_ = padRX_ = padRY_ = 0;
+    rawLX_ = rawLY_ = rawRX_ = rawRY_ = 0;
+    trigL_ = trigR_ = false;
+    hatX_ = hatY_ = 0;
+    relX_ = relY_ = 0;
+}
+
+void MapperCore::setScreen(int w, int h) {
+    std::lock_guard<std::mutex> lock(m_);
+    w_ = static_cast<float>(std::max(w, 1));
+    h_ = static_cast<float>(std::max(h, 1));
+    cx_ = w_ / 2.0f;
+    cy_ = h_ / 2.0f;
+}
+
+void MapperCore::setProfile(const Profile& p) {
+    std::lock_guard<std::mutex> lock(m_);
+    releaseAll();
+    zeroInputs();
+    prof_ = p;
+    aim_ = false;
+}
+
+void MapperCore::reset() {
+    std::lock_guard<std::mutex> lock(m_);
+    releaseAll();
+    zeroInputs();
+    aim_ = false;
+    paused_ = false;
+    pauseDown_ = false;
+}
+
+void MapperCore::togglePause() {
+    paused_ = !paused_;
+    if (paused_) {
+        releaseAll();
+        zeroInputs();
+    }
+}
+
+void MapperCore::toggleAim() {
+    touchUp(kPtrCursor);
+    touchUp(kPtrLook);
+    for (size_t i = 0; i < prof_.taps.size(); ++i) {
+        if (isMouseButton(prof_.taps[i].code)) touchUp(kPtrTap0 + static_cast<int>(i));
+    }
+    for (auto it = keys_.begin(); it != keys_.end();) {
+        it = isMouseButton(*it) ? keys_.erase(it) : std::next(it);
+    }
+    relX_ = relY_ = 0;
+    aim_ = !aim_;
+}
+
+void MapperCore::updateStick() {
+    if (!prof_.hasStick) return;
+    float kx = static_cast<float>(((dirMask_ & 8) ? 1 : 0) - ((dirMask_ & 4) ? 1 : 0));
+    float ky = static_cast<float>(((dirMask_ & 2) ? 1 : 0) - ((dirMask_ & 1) ? 1 : 0));
+    if (kx != 0.0f && ky != 0.0f) {
+        kx *= 0.70710678f;
+        ky *= 0.70710678f;
+    }
+    float vx = kx + padLX_;
+    float vy = ky + padLY_;
+    float mag = std::sqrt(vx * vx + vy * vy);
+    if (mag > 1.0f) {
+        vx /= mag;
+        vy /= mag;
+    }
+    const float cx = prof_.scx * w_;
+    const float cy = prof_.scy * h_;
+    const float r = prof_.sr * h_;
+    if (vx == 0.0f && vy == 0.0f) {
+        touchUp(kPtrStick);
+        return;
+    }
+    if (!isActive(kPtrStick)) touchDown(kPtrStick, cx, cy);
+    touchMove(kPtrStick, cx + vx * r, cy + vy * r);
+}
+
+void MapperCore::applyLook(float dx, float dy) {
+    if (!prof_.hasLook) return;
+    const float cx0 = prof_.lcx * w_;
+    const float cy0 = prof_.lcy * h_;
+    const float R = prof_.lr * h_;
+    if (!isActive(kPtrLook)) {
+        lookX_ = cx0;
+        lookY_ = cy0;
+        touchDown(kPtrLook, cx0, cy0);
+    }
+    const float nx = lookX_ + dx;
+    const float ny = lookY_ + dy;
+    const float ox = nx - cx0;
+    const float oy = ny - cy0;
+    const float d = std::sqrt(ox * ox + oy * oy);
+    if (d <= R) {
+        lookX_ = nx;
+        lookY_ = ny;
+        touchMove(kPtrLook, nx, ny);
+        return;
+    }
+    // Saiu da área: leva o dedo até a borda, solta, recoloca no centro e
+    // continua com o que sobrou do movimento.
+    const float k = R / d;
+    touchMove(kPtrLook, cx0 + ox * k, cy0 + oy * k);
+    touchUp(kPtrLook);
+    touchDown(kPtrLook, cx0, cy0);
+    float rx = ox * (1.0f - k);
+    float ry = oy * (1.0f - k);
+    const float rd = std::sqrt(rx * rx + ry * ry);
+    const float lim = R * 0.9f;
+    if (rd > lim) {
+        rx *= lim / rd;
+        ry *= lim / rd;
+    }
+    lookX_ = cx0 + rx;
+    lookY_ = cy0 + ry;
+    touchMove(kPtrLook, lookX_, lookY_);
+}
+
+void MapperCore::keyInternal(int code, bool down, int64_t) {
+    if (code == prof_.pauseKey) {
+        if (down) {
+            if (!pauseDown_) {
+                pauseDown_ = true;
+                togglePause();
+            }
+        } else {
+            pauseDown_ = false;
+        }
+        return;
+    }
+    if (paused_) return;
+
+    if (down) {
+        if (!keys_.insert(code).second) return;
+    } else {
+        if (keys_.erase(code) == 0) return;
+    }
+
+    if (code == prof_.toggleKey) {
+        if (down) toggleAim();
+        return;
+    }
+    if (prof_.hasStick) {
+        int bit = 0;
+        if (code == prof_.up) bit = 1;
+        else if (code == prof_.down) bit = 2;
+        else if (code == prof_.left) bit = 4;
+        else if (code == prof_.right) bit = 8;
+        if (bit != 0) {
+            dirMask_ = down ? (dirMask_ | bit) : (dirMask_ & ~bit);
+            updateStick();
+            return;
+        }
+    }
+    if (isMouseButton(code) && !aim_) {
+        if (code == BTN_LEFT) {
+            if (down) touchDown(kPtrCursor, cx_, cy_);
+            else touchUp(kPtrCursor);
+        }
+        return;
+    }
+    for (size_t i = 0; i < prof_.taps.size(); ++i) {
+        const TapBinding& b = prof_.taps[i];
+        if (b.code != code) continue;
+        const int id = kPtrTap0 + static_cast<int>(i);
+        if (down) touchDown(id, b.x * w_, b.y * h_);
+        else touchUp(id);
+    }
+}
+
+void MapperCore::onKey(int code, bool down, int64_t now) {
+    std::lock_guard<std::mutex> lock(m_);
+    keyInternal(code, down, now);
+}
+
+void MapperCore::onRel(int axis, int value) {
+    std::lock_guard<std::mutex> lock(m_);
+    if (paused_) return;
+    if (axis == REL_X) relX_ += static_cast<float>(value);
+    else if (axis == REL_Y) relY_ += static_cast<float>(value);
+}
+
+void MapperCore::onAbs(int axis, int value, int minV, int maxV) {
+    std::lock_guard<std::mutex> lock(m_);
+    if (paused_ || maxV <= minV) return;
+    const float span = static_cast<float>(maxV - minV);
+    const float norm01 = static_cast<float>(value - minV) / span;
+    const float norm = norm01 * 2.0f - 1.0f;
+    switch (axis) {
+        case ABS_X:
+        case ABS_Y: {
+            (axis == ABS_X ? rawLX_ : rawLY_) = norm;
+            Vec2 v = processStick(rawLX_, rawLY_, prof_.padDead, 1.0f);
+            padLX_ = v.x;
+            padLY_ = v.y;
+            updateStick();
+            break;
+        }
+        case ABS_RX:
+        case ABS_RY: {
+            (axis == ABS_RX ? rawRX_ : rawRY_) = norm;
+            Vec2 v = processStick(rawRX_, rawRY_, prof_.padDead, 1.0f);
+            padRX_ = v.x;
+            padRY_ = v.y;
+            break;
+        }
+        case ABS_Z:
+        case ABS_RZ: {
+            const bool on = norm01 > 0.5f;
+            bool& state = (axis == ABS_Z) ? trigL_ : trigR_;
+            if (on != state) {
+                state = on;
+                keyInternal(axis == ABS_Z ? BTN_TL2 : BTN_TR2, on, 0);
+            }
+            break;
+        }
+        case ABS_HAT0X: {
+            const int nx = value < 0 ? -1 : (value > 0 ? 1 : 0);
+            if (nx != hatX_) {
+                if (hatX_ < 0) keyInternal(BTN_DPAD_LEFT, false, 0);
+                if (hatX_ > 0) keyInternal(BTN_DPAD_RIGHT, false, 0);
+                hatX_ = nx;
+                if (nx < 0) keyInternal(BTN_DPAD_LEFT, true, 0);
+                if (nx > 0) keyInternal(BTN_DPAD_RIGHT, true, 0);
+            }
+            break;
+        }
+        case ABS_HAT0Y: {
+            const int ny = value < 0 ? -1 : (value > 0 ? 1 : 0);
+            if (ny != hatY_) {
+                if (hatY_ < 0) keyInternal(BTN_DPAD_UP, false, 0);
+                if (hatY_ > 0) keyInternal(BTN_DPAD_DOWN, false, 0);
+                hatY_ = ny;
+                if (ny < 0) keyInternal(BTN_DPAD_UP, true, 0);
+                if (ny > 0) keyInternal(BTN_DPAD_DOWN, true, 0);
+            }
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+void MapperCore::onSyn(int64_t now) {
+    std::lock_guard<std::mutex> lock(m_);
+    if (paused_ || (relX_ == 0.0f && relY_ == 0.0f)) {
+        relX_ = relY_ = 0;
+        return;
+    }
+    if (aim_) {
+        applyLook(relX_ * prof_.lsens, relY_ * prof_.lsens);
+        lastLookMs_ = now;
+    } else {
+        const float mag = std::sqrt(relX_ * relX_ + relY_ * relY_);
+        const float f = prof_.cursorSens * (1.0f + prof_.cursorAccel * std::min(mag, 50.0f) / 50.0f);
+        cx_ = std::clamp(cx_ + relX_ * f, 0.0f, w_ - 1.0f);
+        cy_ = std::clamp(cy_ + relY_ * f, 0.0f, h_ - 1.0f);
+        touchMove(kPtrCursor, cx_, cy_);
+    }
+    relX_ = relY_ = 0;
+}
+
+void MapperCore::tick(int64_t now) {
+    std::lock_guard<std::mutex> lock(m_);
+    int64_t dt = lastTickMs_ == 0 ? 0 : now - lastTickMs_;
+    lastTickMs_ = now;
+    if (dt > 50) dt = 50;
+    if (paused_) return;
+    const bool padLook = padRX_ != 0.0f || padRY_ != 0.0f;
+    if (padLook && dt > 0) {
+        const float sp = prof_.padLookSpeed * static_cast<float>(dt) / 1000.0f;
+        applyLook(padRX_ * sp, padRY_ * sp);
+        lastLookMs_ = now;
+    }
+    if (!padLook && isActive(kPtrLook) && now - lastLookMs_ > 250) touchUp(kPtrLook);
+}
+
+bool MapperCore::needsFastTick() {
+    std::lock_guard<std::mutex> lock(m_);
+    return padRX_ != 0.0f || padRY_ != 0.0f || isActive(kPtrLook);
+}
+
+MapperCore::State MapperCore::state() {
+    std::lock_guard<std::mutex> lock(m_);
+    return {cx_, cy_, aim_, paused_};
+}
+
+int MapperCore::keysDown() {
+    std::lock_guard<std::mutex> lock(m_);
+    return static_cast<int>(keys_.size());
+}
+
+}  // namespace b13

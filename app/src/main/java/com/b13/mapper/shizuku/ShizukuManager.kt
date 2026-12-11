@@ -1,81 +1,122 @@
 package com.b13.mapper.shizuku
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import rikka.shizuku.Shizuku
 
-/**
- * Shizuku: verificação, binder e permissão — API oficial.
- * LIMITAÇÃO DOCUMENTADA: Shizuku NÃO mapeia teclado/mouse nem injeta toques.
- * Aqui ele serve para: (1) status real, (2) pedir permissão, (3) rodar comandos
- * privilegiados que o app comum não pode, ex.: conceder SYSTEM_ALERT_WINDOW
- * via `pm grant` / `appops set`, e diagnósticos. O motor de mapeamento é o
- * MapperService (AccessibilityService), separado.
- */
-object ShizukuManager {
+enum class ShizukuState {
+    NOT_INSTALLED,
+    NOT_RUNNING,
+    UNSUPPORTED_VERSION,
+    NO_PERMISSION,
+    CONNECTED
+}
 
-    enum class Status { NOT_INSTALLED, NOT_RUNNING, NO_PERMISSION, CONNECTED }
+class ShizukuManager(context: Context) {
+    private val appContext = context.applicationContext
 
-    private val _status = MutableStateFlow(Status.NOT_INSTALLED)
-    val status: StateFlow<Status> = _status
+    var state by mutableStateOf(ShizukuState.NOT_INSTALLED)
+        private set
 
-    private val _log = MutableStateFlow("")
-    val log: StateFlow<String> = _log
+    /** 2000 = shell (ADB), 0 = root. -1 se desconhecido. */
+    var uid by mutableIntStateOf(-1)
+        private set
 
-    private var listenerRegistered = false
+    private val binderReceived = Shizuku.OnBinderReceivedListener { refresh() }
+    private val binderDead = Shizuku.OnBinderDeadListener { refresh() }
+    private val permissionResult =
+        Shizuku.OnRequestPermissionResultListener { _, _ -> refresh() }
 
-    fun isInstalled(context: Context): Boolean = try {
-        context.packageManager.getPackageInfo("moe.shizuku.privileged.api", 0)
+    fun start() {
+        Shizuku.addBinderReceivedListenerSticky(binderReceived)
+        Shizuku.addBinderDeadListener(binderDead)
+        Shizuku.addRequestPermissionResultListener(permissionResult)
+        refresh()
+    }
+
+    fun stop() {
+        Shizuku.removeBinderReceivedListener(binderReceived)
+        Shizuku.removeBinderDeadListener(binderDead)
+        Shizuku.removeRequestPermissionResultListener(permissionResult)
+    }
+
+    fun isInstalled(): Boolean = try {
+        appContext.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
         true
-    } catch (_: PackageManager.NameNotFoundException) { false }
-
-    fun refresh(context: Context) {
-        if (!isInstalled(context)) { _status.value = Status.NOT_INSTALLED; return }
-        if (!Shizuku.pingBinder()) { _status.value = Status.NOT_RUNNING; return }
-        _status.value = if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED)
-            Status.CONNECTED else Status.NO_PERMISSION
+    } catch (e: PackageManager.NameNotFoundException) {
+        false
     }
 
-    fun requestPermission(context: Context, requestCode: Int) {
-        if (!Shizuku.pingBinder()) { refresh(context); return }
-        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            Shizuku.requestPermission(requestCode)
-        } else _status.value = Status.CONNECTED
-    }
-
-    fun addListener(onChange: () -> Unit) {
-        if (listenerRegistered) return
-        Shizuku.addBinderReceivedListenerSticky {
-            onChange()
+    fun refresh() {
+        uid = -1
+        if (!isInstalled()) {
+            state = ShizukuState.NOT_INSTALLED
+            return
         }
-        Shizuku.addBinderDeadListener { _status.value = Status.NOT_RUNNING; onChange() }
-        Shizuku.addRequestPermissionResultListener { _, grantResult ->
-            _status.value = if (grantResult == PackageManager.PERMISSION_GRANTED) Status.CONNECTED else Status.NO_PERMISSION
-            onChange()
+        if (!Shizuku.pingBinder()) {
+            state = ShizukuState.NOT_RUNNING
+            return
         }
-        listenerRegistered = true
-    }
-
-    /** Exemplo de uso legítimo via Shizuku: conceder overlay sem ir nas Configurações. */
-    fun grantOverlayViaShizuku(packageName: String): String {
-        return try {
-            // Via Shizuku, comandos shell rodam com privilégio ADB.
-            // Implementação real usa Shizuku.newProcess() — aqui o comando exato:
-            // "appops set --uid $packageName SYSTEM_ALERT_WINDOW allow"
-            // O app chama isso a partir da UI com o processo Shizuku.
-            _log.value = "Comando Shizuku preparado: appops set $packageName SYSTEM_ALERT_WINDOW allow"
-            "Use o botão 'Conceder via Shizuku' na tela de Permissões para executar."
-        } catch (e: Exception) {
-            "Falha Shizuku: ${e.message}"
+        try {
+            if (Shizuku.isPreV11()) {
+                state = ShizukuState.UNSUPPORTED_VERSION
+                return
+            }
+            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                uid = Shizuku.getUid()
+                state = ShizukuState.CONNECTED
+            } else {
+                state = ShizukuState.NO_PERMISSION
+            }
+        } catch (e: Throwable) {
+            state = ShizukuState.NOT_RUNNING
         }
     }
 
-    fun statusText(): String = when (_status.value) {
-        Status.NOT_INSTALLED -> "Shizuku não instalado — instale na Play Store"
-        Status.NOT_RUNNING -> "Shizuku instalado, mas serviço parado — inicie no app Shizuku (PC/ADB ou sem fio)"
-        Status.NO_PERMISSION -> "Shizuku rodando, sem permissão — toque em Conectar e autorize"
-        Status.CONNECTED -> "CONECTADO — Shizuku ativo. Recursos extras liberados (não inclui injeção de toque)"
+    /** Ação do botão CONECTAR SHIZUKU, conforme o estado atual. */
+    fun connect() {
+        refresh()
+        when (state) {
+            ShizukuState.NO_PERMISSION -> {
+                try {
+                    Shizuku.requestPermission(REQUEST_CODE)
+                } catch (e: Throwable) {
+                    refresh()
+                }
+            }
+            ShizukuState.NOT_RUNNING, ShizukuState.UNSUPPORTED_VERSION -> openShizukuApp()
+            ShizukuState.NOT_INSTALLED -> openUrl(DOWNLOAD_URL)
+            ShizukuState.CONNECTED -> Unit
+        }
+    }
+
+    fun openShizukuApp() {
+        val intent = appContext.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            appContext.startActivity(intent)
+        } else {
+            openUrl(DOWNLOAD_URL)
+        }
+    }
+
+    private fun openUrl(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            appContext.startActivity(intent)
+        } catch (_: Throwable) {
+        }
+    }
+
+    companion object {
+        const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+        const val DOWNLOAD_URL = "https://shizuku.rikka.app/download/"
+        private const val REQUEST_CODE = 1301
     }
 }
