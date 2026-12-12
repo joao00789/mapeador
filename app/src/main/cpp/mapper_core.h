@@ -89,6 +89,8 @@ public:
     void tick(int64_t nowMs);
 
     bool needsFastTick();
+    // Microssegundos até o próximo quadro do mouse (0 se já passou).
+    int64_t usUntilNextFrame();
     State state();
     int keysDown();
     std::string capture(int op);
@@ -103,6 +105,8 @@ private:
     void zeroInputs();
     void keyInternal(int code, bool down, int64_t now);
     int64_t frameMs() const;
+    int64_t framePeriodUs() const;
+    float accelGain(float dx, float dy, float accel) const;
     void firePending(int64_t now);
     void applyMouseMotion(int64_t now);
     void updateStick();
@@ -136,7 +140,7 @@ private:
     float relX_ = 0, relY_ = 0;
     float lookX_ = 0, lookY_ = 0;
     int64_t lastLookMs_ = 0;
-    int64_t lastMouseProcessMs_ = 0;
+    int64_t nextFrameUs_ = 0;  // relógio fixo do mouse (µs), sem deriva
     int64_t lastTickMs_ = 0;
     int64_t lastSynMs_ = 0;
     float smoothX_ = 0, smoothY_ = 0;  // resíduo da suavização

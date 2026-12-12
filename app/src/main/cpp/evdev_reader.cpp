@@ -5,6 +5,7 @@
 #include <linux/input.h>
 #include <poll.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -285,6 +286,7 @@ void EvdevReader::readDev(Dev& d) {
 }
 
 void EvdevReader::loop() {
+    setpriority(PRIO_PROCESS, 0, -10);  // melhor esforço; ignora falha
     bool lastPaused = false;
     int64_t lastScan = 0;
     rescan(true);
@@ -295,12 +297,18 @@ void EvdevReader::loop() {
         fds.reserve(devs_.size());
         for (const auto& d : devs_) fds.push_back({d.fd, POLLIN, 0});
 
-        const int timeout = core_.needsFastTick() ? 4 : 100;
+        // Acorda no instante exato do próximo quadro do mouse (µs), em vez de
+        // múltiplos de 4 ms, que deixavam os quadros com intervalo 8/12 ms.
+        int64_t waitUs = 100000;
+        if (core_.needsFastTick()) waitUs = std::min<int64_t>(core_.usUntilNextFrame(), 4000);
         int r = 0;
         if (fds.empty()) {
-            usleep(static_cast<useconds_t>(timeout) * 1000);
+            usleep(static_cast<useconds_t>(std::max<int64_t>(waitUs, 1000)));
         } else {
-            r = poll(fds.data(), fds.size(), timeout);
+            timespec ts{};
+            ts.tv_sec = static_cast<time_t>(waitUs / 1000000);
+            ts.tv_nsec = static_cast<long>((waitUs % 1000000) * 1000);
+            r = ppoll(fds.data(), fds.size(), &ts, nullptr);
             if (r < 0 && errno != EINTR) usleep(10000);
         }
 

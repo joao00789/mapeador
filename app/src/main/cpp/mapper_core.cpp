@@ -22,6 +22,11 @@ constexpr int kPtrCursor = 2;
 constexpr int kPtrTap0 = 3;
 constexpr size_t kMaxTaps = 24;
 
+int64_t nowUs() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+               std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 bool isMouseButton(int c) { return c >= BTN_MOUSE && c <= BTN_TASK; }
 
 struct KeyName {
@@ -260,8 +265,31 @@ void MapperCore::touchUp(int id) {
 }
 
 int64_t MapperCore::frameMs() const {
-    const int64_t ms = 1000 / std::max(prof_.mouseHz, 1);
+    const int64_t ms = (framePeriodUs() + 999) / 1000;
     return std::clamp<int64_t>(ms, 2, 34);
+}
+
+// Período exato em µs (1e6/hz). Truncar para ms (ex.: 1000/120 = 8) dava 125 Hz de
+// verdade e criava "batimento" com a tela de 60/120 Hz: quadros com 2 movimentos e
+// quadros com 0, que aparecem como engasgo.
+int64_t MapperCore::framePeriodUs() const {
+    const int64_t hz = std::clamp(prof_.mouseHz, 30, 1000);
+    return 1000000 / hz;
+}
+
+// Aceleração por velocidade (contagens/ms). 0 = linear. Antes FPS/CURSOR "aceleração"
+// eram lidos do perfil mas nunca usados.
+float MapperCore::accelGain(float dx, float dy, float accel) const {
+    if (accel <= 0.0f) return 1.0f;
+    const float ms = static_cast<float>(framePeriodUs()) / 1000.0f;
+    const float v = std::sqrt(dx * dx + dy * dy) / std::max(ms, 0.5f);
+    return 1.0f + accel * std::min(v / 6.0f, 1.0f);
+}
+
+int64_t MapperCore::usUntilNextFrame() {
+    std::lock_guard<std::mutex> lock(m_);
+    const int64_t d = nextFrameUs_ - nowUs();
+    return d > 0 ? d : 0;
 }
 
 void MapperCore::firePending(int64_t now) {
@@ -291,7 +319,7 @@ void MapperCore::zeroInputs() {
     hatX_ = hatY_ = 0;
     relX_ = relY_ = 0;
     lastSynMs_ = 0;
-    lastMouseProcessMs_ = 0;
+    nextFrameUs_ = 0;
     pendX_ = pendY_ = 0;
     smoothX_ = smoothY_ = 0;
     pending_.clear();
@@ -588,20 +616,18 @@ void MapperCore::onSyn(int64_t now) {
     if (paused_) {
         relX_ = relY_ = 0;
         lastSynMs_ = now;
-        lastMouseProcessMs_ = now;
         return;
     }
+    // Só acumula: quem emite é o relógio fixo em tick(). Emitir aqui (com o
+    // timing do USB) deixava os intervalos irregulares.
     lastSynMs_ = now;
-    applyMouseMotion(now);
 }
 
 void MapperCore::applyMouseMotion(int64_t now) {
-    if (relX_ == 0.0f && relY_ == 0.0f) return;
-    if (lastMouseProcessMs_ != 0 && now - lastMouseProcessMs_ < frameMs()) return;
-    lastMouseProcessMs_ = now;
-    // Suavização opcional: parte do movimento fica para os próximos quadros
-    // (o tick esvazia o resíduo), tirando o tremido sem perder distância.
     float dx = relX_, dy = relY_;
+    relX_ = relY_ = 0;
+    // Suavização opcional: parte do movimento fica para os próximos quadros,
+    // tirando o tremido sem perder distância.
     if (prof_.smoothing > 0.0f) {
         smoothX_ += dx;
         smoothY_ += dy;
@@ -611,24 +637,34 @@ void MapperCore::applyMouseMotion(int64_t now) {
         smoothX_ -= dx;
         smoothY_ -= dy;
     }
+    if (std::fabs(dx) < 1e-6f && std::fabs(dy) < 1e-6f) return;
 
     if (aim_) {
-        // Mira linear: a mesma distância física sempre produz o mesmo giro.
-        applyLook(dx * prof_.lsens * prof_.fpsX, dy * prof_.lsens * prof_.fpsY, now);
+        const float g = accelGain(dx, dy, prof_.fpsAccel);
+        applyLook(dx * g * prof_.lsens * prof_.fpsX, dy * g * prof_.lsens * prof_.fpsY, now);
         lastLookMs_ = now;
     } else {
-        cx_ = std::clamp(cx_ + dx * prof_.cursorSens, 0.0f, w_ - 1.0f);
-        cy_ = std::clamp(cy_ + dy * prof_.cursorSens, 0.0f, h_ - 1.0f);
+        const float g = accelGain(dx, dy, prof_.cursorAccel);
+        cx_ = std::clamp(cx_ + dx * g * prof_.cursorSens, 0.0f, w_ - 1.0f);
+        cy_ = std::clamp(cy_ + dy * g * prof_.cursorSens, 0.0f, h_ - 1.0f);
         touchMove(kPtrCursor, cx_, cy_);
     }
-    relX_ = relY_ = 0;
 }
 
 void MapperCore::tick(int64_t now) {
     std::lock_guard<std::mutex> lock(m_);
     int64_t dt = lastTickMs_ == 0 ? 0 : now - lastTickMs_;
     firePending(now);
-    if (!paused_) applyMouseMotion(now);
+    // Relógio fixo: um quadro a cada período exato; mantém a fase (sem deriva)
+    // e só ressincroniza depois de ficar parado/atrasado mais de um período.
+    {
+        const int64_t nu = nowUs();
+        if (nu >= nextFrameUs_) {
+            const int64_t period = framePeriodUs();
+            if (!paused_) applyMouseMotion(now);
+            nextFrameUs_ = (nu - nextFrameUs_ > period) ? nu + period : nextFrameUs_ + period;
+        }
+    }
     // Mouse parado há um tempo e dedo virtual muito longe do ponto da mira:
     // solta para o próximo movimento recomeçar do centro. Limiar bem maior que
     // antes, para não interromper a mira no meio do uso.
@@ -636,23 +672,6 @@ void MapperCore::tick(int64_t now) {
         (std::fabs(lookX_ - prof_.lcx * w_) > w_ * 1.5f || std::fabs(lookY_ - prof_.lcy * h_) > h_ * 1.5f)) {
         touchUp(kPtrLook);
         waitUntil_ = now + frameMs();
-    }
-    // Resíduo da suavização: continua aplicando até zerar.
-    if (!paused_ && prof_.smoothing > 0.0f &&
-        (std::fabs(smoothX_) > 0.05f || std::fabs(smoothY_) > 0.05f) && now - lastSynMs_ > frameMs()) {
-        const float k = 1.0f - prof_.smoothing;
-        const float dx = smoothX_ * k;
-        const float dy = smoothY_ * k;
-        smoothX_ -= dx;
-        smoothY_ -= dy;
-        if (aim_) {
-            applyLook(dx * prof_.lsens * prof_.fpsX, dy * prof_.lsens * prof_.fpsY, now);
-            lastLookMs_ = now;
-        } else {
-            cx_ = std::clamp(cx_ + dx * prof_.cursorSens, 0.0f, w_ - 1.0f);
-            cy_ = std::clamp(cy_ + dy * prof_.cursorSens, 0.0f, h_ - 1.0f);
-            touchMove(kPtrCursor, cx_, cy_);
-        }
     }
     lastTickMs_ = now;
     if (dt > 50) dt = 50;
