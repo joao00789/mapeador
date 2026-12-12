@@ -6,6 +6,7 @@ import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -21,11 +22,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.nativeKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
@@ -104,9 +106,9 @@ fun KeymapEditorScreen(onExit: () -> Unit) {
         message = "Keymap vazio criado. Capture uma tecla para associá-lo."
     }
 
-    fun captureAndroidKey(event: AndroidKeyEvent) {
-        if (event.action != AndroidKeyEvent.ACTION_DOWN || event.repeatCount > 0 || current == null) return
-        val key = linuxKeyName(event)
+    fun captureAndroidKey(keyCode: Int) {
+        if (current == null) return
+        val key = linuxKeyName(keyCode)
         val next = bindings.toMutableList().also { it[selected] = current.copy(key = key) }
         capturing = false
         updateBindings(next, save = true)
@@ -117,7 +119,7 @@ fun KeymapEditorScreen(onExit: () -> Unit) {
         .focusRequester(focusRequester)
         .onPreviewKeyEvent { event ->
             if (capturing && event.type == KeyEventType.KeyDown) {
-                captureAndroidKey(event.nativeKeyEvent)
+                captureAndroidKey(event.key.nativeKeyCode)
                 true
             } else false
         }
@@ -312,8 +314,8 @@ private fun EditableBinding.shortLabel() = when (key) {
     else -> key.removePrefix("PAD_").take(7)
 }
 
-private fun linuxKeyName(event: AndroidKeyEvent): String {
-    val code = when (event.keyCode) {
+private fun linuxKeyName(keyCode: Int): String {
+    val code = when (keyCode) {
         AndroidKeyEvent.KEYCODE_SHIFT_LEFT -> "LSHIFT"
         AndroidKeyEvent.KEYCODE_SHIFT_RIGHT -> "RSHIFT"
         AndroidKeyEvent.KEYCODE_CTRL_LEFT -> "LCTRL"
@@ -343,7 +345,7 @@ private fun linuxKeyName(event: AndroidKeyEvent): String {
         AndroidKeyEvent.KEYCODE_BUTTON_THUMBR -> "PAD_THUMBR"
         AndroidKeyEvent.KEYCODE_BUTTON_MODE -> "PAD_MODE"
         AndroidKeyEvent.KEYCODE_UNKNOWN -> "NONE"
-        else -> AndroidKeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
+        else -> AndroidKeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_")
     }
     return code.uppercase(Locale.ROOT)
 }
